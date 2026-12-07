@@ -12,10 +12,11 @@
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white)](backend/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4_OKLCH-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](frontend/src/styles/tokens.css)
 [![Tests](https://img.shields.io/badge/Backend_Tests-48_Passing-22C55E?style=for-the-badge)](#testing--verification)
+[![CI](https://github.com/Dewolf1/Code-Clashers/actions/workflows/ci.yml/badge.svg)](https://github.com/Dewolf1/Code-Clashers/actions/workflows/ci.yml)
 
 *Form algorithmic Clans, fortify defense bases with custom edge-case traps, cast Clan Castle tactical spells, launch code attacks in an isolated polyglot sandbox, and climb the global ELO ladder.*
 
-[Quick Start](#getting-started) • [Gameplay & War Map](#clan-war-mechanics--war-arena) • [Sandbox Engine](#polyglot-subprocess-execution-sandbox) • [AI Anti-Cheat & Big-O Profiler](#ai-anti-cheat--empirical-big-o-profiler) • [Architecture](#system-architecture) • [API Reference](#api-reference)
+[Quick Start](#getting-started) • [Gameplay & War Map](#clan-war-mechanics--war-arena) • [Sandbox Engine](#polyglot-subprocess-execution-sandbox) • [AI Anti-Cheat & Big-O Profiler](#ai-anti-cheat--empirical-big-o-profiler) • [Architecture](#system-architecture) • [API Reference](#api-reference) • [Contributing](CONTRIBUTING.md)
 
 </div>
 

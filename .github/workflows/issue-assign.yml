@@ -1,0 +1,247 @@
+name: Issue Assignment Bot
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: issue-assign-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  handle-assign-command:
+    name: Process /assign or /unassign
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.type != 'Bot' &&
+      (contains(github.event.comment.body, '/assign') || contains(github.event.comment.body, '/unassign'))
+    steps:
+      - name: Parse and execute assignment command
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            const comment_id = context.payload.comment.id;
+            const actor = context.payload.comment.user.login;
+            const assoc = context.payload.comment.author_association || "NONE";
+            const body = context.payload.comment.body || "";
+
+            const MAINTAINER_ROLES = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const isMaintainer = MAINTAINER_ROLES.has(assoc);
+            const MAX_OPEN_ASSIGNED_ISSUES = 2;
+
+            // Strip fenced code blocks (``` or ~~~) and skip quoted lines (>)
+            const cleaned = body
+              .replace(/```[\s\S]*?```/g, "")
+              .replace(/~~~[\s\S]*?~~~/g, "");
+
+            const CMD_REGEX = /^\s*\/(assign|unassign)(?:\s+@?([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?|[a-zA-Z0-9]))?\s*$/i;
+
+            let matched = null;
+            for (const rawLine of cleaned.split(/\r?\n/)) {
+              if (rawLine.trimStart().startsWith(">")) continue;
+              const m = rawLine.match(CMD_REGEX);
+              if (m) {
+                matched = {
+                  cmd: m[1].toLowerCase(),
+                  target: m[2] || null,
+                };
+                break;
+              }
+            }
+
+            if (!matched) {
+              core.info("No standalone /assign or /unassign command line detected; ignoring comment.");
+              return;
+            }
+
+            const react = async (content) => {
+              try {
+                await github.rest.reactions.createForIssueComment({
+                  owner,
+                  repo,
+                  comment_id,
+                  content,
+                });
+              } catch (err) {
+                core.warning(`Could not add reaction: ${err.message}`);
+              }
+            };
+
+            const reply = async (text) => {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body: text,
+              });
+            };
+
+            // Re-fetch latest issue state inside serialized queue
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number,
+            });
+
+            const currentAssignees = (issue.assignees || []).map((a) => a.login);
+
+            if (matched.cmd === "assign") {
+              if (issue.state !== "open") {
+                await react("confused");
+                await reply(`@${actor}, closed issues cannot be assigned. Please check open issues.`);
+                return;
+              }
+
+              const target = matched.target || actor;
+              const assigningOther = target.toLowerCase() !== actor.toLowerCase();
+
+              if (assigningOther && !isMaintainer) {
+                await react("confused");
+                await reply(
+                  `@${actor}, only repository maintainers can assign another user. Comment \`/assign\` on its own line to self-assign.`
+                );
+                return;
+              }
+
+              if (currentAssignees.some((u) => u.toLowerCase() === target.toLowerCase())) {
+                await react("+1");
+                await reply(`@${target} is already assigned to this issue.`);
+                return;
+              }
+
+              if (currentAssignees.length > 0 && !isMaintainer) {
+                const owners = currentAssignees.map((u) => `@${u}`).join(", ");
+                await react("confused");
+                await reply(
+                  `@${actor}, this issue is already assigned to ${owners}. Ask them to run \`/unassign\` first, or wait for a maintainer to reassign it.`
+                );
+                return;
+              }
+
+              // Enforce concurrent open issue limit for non-maintainers
+              if (!isMaintainer) {
+                const openAssigned = await github.paginate(github.rest.issues.listForRepo, {
+                  owner,
+                  repo,
+                  state: "open",
+                  assignee: target,
+                  per_page: 100,
+                });
+                const openIssues = openAssigned.filter(
+                  (item) => !item.pull_request && item.number !== issue_number
+                );
+                if (openIssues.length >= MAX_OPEN_ASSIGNED_ISSUES) {
+                  const refs = openIssues.map((i) => `#${i.number}`).join(", ");
+                  await react("confused");
+                  await reply(
+                    `@${actor}, you already have **${openIssues.length}** open assigned issues (${refs}). External contributors can work on at most **${MAX_OPEN_ASSIGNED_ISSUES}** open issues at a time — please finish or \`/unassign\` one before claiming another.`
+                  );
+                  return;
+                }
+              }
+
+              // Maintainer explicitly targeting another handle replaces stale assignees cleanly
+              if (isMaintainer && matched.target && currentAssignees.length > 0) {
+                await github.rest.issues.removeAssignees({
+                  owner,
+                  repo,
+                  issue_number,
+                  assignees: currentAssignees,
+                });
+              }
+
+              try {
+                await github.rest.issues.addAssignees({
+                  owner,
+                  repo,
+                  issue_number,
+                  assignees: [target],
+                });
+              } catch (err) {
+                await react("confused");
+                await reply(
+                  `@${actor}, could not assign \`@${target}\` (${err.status || "error"}: verify the username exists and can be assigned in this repository).`
+                );
+                return;
+              }
+
+              await react("+1");
+              await reply(
+                `Assigned to @${target}! When opening your pull request, include \`Closes #${issue_number}\`. Need to step back? Comment \`/unassign\` on its own line.`
+              );
+              return;
+            }
+
+            if (matched.cmd === "unassign") {
+              if (matched.target) {
+                const unassigningOther = matched.target.toLowerCase() !== actor.toLowerCase();
+                if (unassigningOther && !isMaintainer) {
+                  await react("confused");
+                  await reply(
+                    `@${actor}, only repository maintainers can unassign another user. Comment \`/unassign\` on its own line to unassign yourself.`
+                  );
+                  return;
+                }
+
+                const exactTarget = currentAssignees.find(
+                  (u) => u.toLowerCase() === matched.target.toLowerCase()
+                );
+                if (!exactTarget) {
+                  await react("confused");
+                  await reply(`@${matched.target} is not currently assigned to this issue.`);
+                  return;
+                }
+
+                await github.rest.issues.removeAssignees({
+                  owner,
+                  repo,
+                  issue_number,
+                  assignees: [exactTarget],
+                });
+                await react("+1");
+                await reply(
+                  `Unassigned @${exactTarget}. This issue is now open again — comment \`/assign\` on its own line to claim it.`
+                );
+                return;
+              }
+
+              const selfExact = currentAssignees.find(
+                (u) => u.toLowerCase() === actor.toLowerCase()
+              );
+              if (selfExact) {
+                await github.rest.issues.removeAssignees({
+                  owner,
+                  repo,
+                  issue_number,
+                  assignees: [selfExact],
+                });
+                await react("+1");
+                await reply(
+                  `Unassigned @${selfExact}. This issue is open for another contributor — comment \`/assign\` on its own line to claim it.`
+                );
+                return;
+              }
+
+              if (isMaintainer && currentAssignees.length > 0) {
+                await github.rest.issues.removeAssignees({
+                  owner,
+                  repo,
+                  issue_number,
+                  assignees: currentAssignees,
+                });
+                await react("+1");
+                await reply(
+                  `Unassigned ${currentAssignees.map((u) => `@${u}`).join(", ")}. This issue is now open again.`
+                );
+                return;
+              }
+
+              await react("confused");
+              await reply(`@${actor}, you are not currently assigned to this issue.`);
+            }
