@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import logging
+import shutil
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -17,16 +18,34 @@ from app.routers import auth, users, clans, wars, problems, submissions, leaderb
 
 logger = logging.getLogger(__name__)
 
+_ERROR_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    422: "validation_error",
+    429: "rate_limit_exceeded",
+}
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Seed baseline problems & demo war automatically on startup
     problems.ensure_seeded_problems()
     wars.ensure_seeded_wars()
-    logger.info(
-        "Sandbox runtime configured: Judge0 at %s with local subprocess fallback",
-        settings.JUDGE0_API_URL,
-    )
+    runtimes = {
+        name: shutil.which(name)
+        for name in ("python", "node", "g++", "javac", "go")
+    }
+    available = [name for name, path in runtimes.items() if path]
+    missing = [name for name, path in runtimes.items() if not path]
+    logger.info("Sandbox runtimes available: %s", ", ".join(available) or "none")
+    if missing:
+        logger.warning(
+            "Sandbox runtimes not found on PATH: %s", ", ".join(missing)
+        )
     yield
 
 
@@ -49,13 +68,14 @@ async def http_exception_handler(
     message = detail if isinstance(detail, str) else "Request failed"
     details = None if isinstance(detail, str) else detail
     envelope = ErrorEnvelope(
-        error="http_error",
+        status=exc.status_code,
+        code=_ERROR_CODES.get(exc.status_code, "http_error"),
         message=message,
         details=details,
     )
     return JSONResponse(
         status_code=exc.status_code,
-        content=envelope.model_dump(exclude_none=True),
+        content=envelope.model_dump(mode="json", exclude_none=True),
         headers=exc.headers,
     )
 
@@ -66,13 +86,14 @@ async def request_validation_exception_handler(
 ) -> JSONResponse:
     """Return request validation issues in the shared API error envelope."""
     envelope = ErrorEnvelope(
-        error="validation_error",
+        status=422,
+        code="validation_error",
         message="Request validation failed",
         details=jsonable_encoder(exc.errors()),
     )
     return JSONResponse(
         status_code=422,
-        content=envelope.model_dump(exclude_none=True),
+        content=envelope.model_dump(mode="json", exclude_none=True),
     )
 
 
@@ -86,12 +107,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         exc_info=(type(exc), exc, exc.__traceback__),
     )
     envelope = ErrorEnvelope(
-        error="internal_server_error",
+        status=500,
+        code="internal_server_error",
         message="An unexpected error occurred",
     )
     return JSONResponse(
         status_code=500,
-        content=envelope.model_dump(exclude_none=True),
+        content=envelope.model_dump(mode="json", exclude_none=True),
     )
 
 # CORS

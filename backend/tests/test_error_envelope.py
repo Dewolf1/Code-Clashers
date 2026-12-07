@@ -1,6 +1,7 @@
 """Tests for the API error format and fail-fast configuration validation."""
 
 import asyncio
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -22,17 +23,19 @@ class TestErrorEnvelope(unittest.TestCase):
         response = self.client.get("/api/route-that-does-not-exist")
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(
-            response.json(),
-            {"error": "http_error", "message": "Not Found"},
-        )
+        body = response.json()
+        self.assertEqual(body["status"], 404)
+        self.assertEqual(body["code"], "not_found")
+        self.assertEqual(body["message"], "Not Found")
+        self.assertIn("timestamp", body)
 
     def test_validation_errors_use_envelope(self):
         response = self.client.post("/api/submissions/custom-run", json={})
 
         self.assertEqual(response.status_code, 422)
         body = response.json()
-        self.assertEqual(body["error"], "validation_error")
+        self.assertEqual(body["status"], 422)
+        self.assertEqual(body["code"], "validation_error")
         self.assertEqual(body["message"], "Request validation failed")
         self.assertTrue(body["details"])
 
@@ -57,10 +60,12 @@ class TestErrorEnvelope(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(
-            response.body,
-            b'{"error":"internal_server_error","message":"An unexpected error occurred"}',
-        )
+        body = json.loads(response.body)
+        self.assertEqual(body["status"], 500)
+        self.assertEqual(body["code"], "internal_server_error")
+        self.assertEqual(body["message"], "An unexpected error occurred")
+        self.assertIn("timestamp", body)
+        self.assertNotIn("private detail", response.body.decode())
 
 
 class TestSettingsValidation(unittest.TestCase):
