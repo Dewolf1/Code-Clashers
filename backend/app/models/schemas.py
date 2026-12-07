@@ -8,6 +8,14 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
+class ErrorEnvelope(BaseModel):
+    """Consistent shape returned for API errors."""
+
+    error: str
+    message: str
+    details: Any | None = None
+
+
 # ── Enums ──────────────────────────────────────────────
 
 

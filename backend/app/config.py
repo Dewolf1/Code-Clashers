@@ -1,58 +1,76 @@
-"""Clash of Codes — FastAPI Backend Configuration."""
+"""Clash of Codes — FastAPI backend configuration."""
 
-import os
-from dotenv import load_dotenv
+from typing import Annotated
 
-load_dotenv()
+from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
-class Settings:
-    """Application settings loaded from environment variables."""
+class Settings(BaseSettings):
+    """Application settings loaded and validated from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        populate_by_name=True,
+    )
 
     # Firebase
-    FIREBASE_PROJECT_ID: str = os.getenv("FIREBASE_PROJECT_ID", "")
-    FIREBASE_SERVICE_ACCOUNT_KEY_PATH: str = os.getenv(
-        "FIREBASE_SERVICE_ACCOUNT_KEY_PATH", ""
-    )
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_SERVICE_ACCOUNT_KEY_PATH: str = ""
 
     # Judge0
-    JUDGE0_API_URL: str = os.getenv("JUDGE0_API_URL", "http://localhost:2358")
-    JUDGE0_AUTH_TOKEN: str = os.getenv("JUDGE0_AUTH_TOKEN", "")
+    JUDGE0_API_URL: str = "http://localhost:2358"
+    JUDGE0_AUTH_TOKEN: str = ""
 
     # FastAPI
-    SECRET_KEY: str = os.getenv("FASTAPI_SECRET_KEY", "dev-secret-change-me")
-    DEBUG: bool = os.getenv("FASTAPI_DEBUG", "true").lower() == "true"
-    PORT: int = int(os.getenv("FASTAPI_PORT", "8000"))
-    CORS_ORIGINS: list[str] = os.getenv(
-        "CORS_ORIGINS", "http://localhost:3000"
-    ).split(",")
+    SECRET_KEY: str = Field(
+        default="dev-secret-change-me",
+        validation_alias=AliasChoices("FASTAPI_SECRET_KEY", "SECRET_KEY"),
+    )
+    DEBUG: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("FASTAPI_DEBUG", "DEBUG"),
+    )
+    PORT: int = Field(
+        default=8000,
+        gt=0,
+        le=65535,
+        validation_alias=AliasChoices("FASTAPI_PORT", "PORT"),
+    )
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 
-    # War Settings
-    PREPARATION_DURATION_MINUTES: int = int(
-        os.getenv("PREPARATION_DURATION_MINUTES", "60")
-    )
-    BATTLE_DURATION_MINUTES: int = int(
-        os.getenv("BATTLE_DURATION_MINUTES", "60")
-    )
+    # War settings
+    PREPARATION_DURATION_MINUTES: int = Field(default=60, gt=0)
+    BATTLE_DURATION_MINUTES: int = Field(default=60, gt=0)
     MAX_ATTACKS_PER_MEMBER: int = 2
-    ELO_K_FACTOR: int = 32
-    ELO_MATCH_RANGE: int = 200
+    ELO_K_FACTOR: int = Field(default=32, gt=0)
+    ELO_MATCH_RANGE: int = Field(default=200, gt=0)
 
-    # ── Arena Economy Constants ──────────────────────────────────────────
-    # Starting ELO for every new user and clan
-    DEFAULT_USER_ELO: int = 1200
-    DEFAULT_CLAN_ELO: int = 1000
-    # Absolute minimum; no combatant may fall below this floor
-    MIN_ELO_FLOOR: int = 100
+    # Arena economy
+    DEFAULT_USER_ELO: int = Field(default=1200, gt=0)
+    DEFAULT_CLAN_ELO: int = Field(default=1000, gt=0)
+    MIN_ELO_FLOOR: int = Field(default=100, ge=0)
 
-    # ── Rate Limiting ────────────────────────────────────────────────────
-    # Requests per minute (per IP) for the code-execution sandboxes
-    MAX_SUBMISSIONS_PER_MINUTE: int = int(
-        os.getenv("MAX_SUBMISSIONS_PER_MINUTE", "15")
-    )
-    MAX_CUSTOM_RUNS_PER_MINUTE: int = int(
-        os.getenv("MAX_CUSTOM_RUNS_PER_MINUTE", "30")
-    )
+    # Per-IP requests per minute for code execution
+    MAX_SUBMISSIONS_PER_MINUTE: int = Field(default=15, gt=0)
+    MAX_CUSTOM_RUNS_PER_MINUTE: int = Field(default=30, gt=0)
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def _require_production_secret(self) -> "Settings":
+        if not self.DEBUG and self.SECRET_KEY == "dev-secret-change-me":
+            raise ValueError(
+                "FASTAPI_SECRET_KEY must be set to a non-default value "
+                "when FASTAPI_DEBUG is false"
+            )
+        return self
 
 
 settings = Settings()

@@ -26,10 +26,16 @@ else
     PYTHON_BIN="python3"
 fi
 
-"$PYTHON_BIN" -m unittest discover "$BACKEND_DIR/tests" -v
+if ! TEST_OUTPUT=$("$PYTHON_BIN" -m unittest discover "$BACKEND_DIR/tests" -v 2>&1); then
+    printf '%s\n' "$TEST_OUTPUT"
+    exit 1
+fi
+printf '%s\n' "$TEST_OUTPUT"
+TEST_COUNT=$(printf '%s\n' "$TEST_OUTPUT" | sed -nE 's/^Ran ([0-9]+) tests?.*/\1/p' | tail -n 1)
+TEST_COUNT=${TEST_COUNT:-unknown}
 
 echo ""
-echo "✅ All 27 backend unit & integration tests PASSED!"
+echo "✅ All $TEST_COUNT backend unit & integration tests PASSED!"
 
 # ── 2. Frontend Turbopack Build Verification ───────────────────────
 echo ""
@@ -42,6 +48,6 @@ echo "✅ Frontend production build PASSED with 0 errors!"
 
 echo ""
 echo "=================================================================="
-echo "🎉 ALL TESTS PASSED: 27/27 BACKEND TESTS & FRONTEND BUILD VERIFIED!"
+echo "🎉 ALL TESTS PASSED: $TEST_COUNT BACKEND TESTS & FRONTEND BUILD VERIFIED!"
 echo "=================================================================="
 
