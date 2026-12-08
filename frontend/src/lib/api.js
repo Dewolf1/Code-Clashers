@@ -27,7 +27,7 @@ async function request(endpoint, options = {}) {
     let errorDetail = "API request failed";
     try {
       const errJson = await response.json();
-      errorDetail = errJson.detail || errorDetail;
+      errorDetail = errJson.message || errJson.detail || errorDetail;
     } catch {
       errorDetail = response.statusText;
     }

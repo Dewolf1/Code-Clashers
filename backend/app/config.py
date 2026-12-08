@@ -1,5 +1,6 @@
 """Clash of Codes — FastAPI backend configuration."""
 
+from pathlib import Path
 from typing import Annotated
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
@@ -10,7 +11,7 @@ class Settings(BaseSettings):
     """Application settings loaded and validated from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=Path(__file__).resolve().parent.parent / ".env",
         extra="ignore",
         populate_by_name=True,
     )
