@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 from pydantic import BaseModel, Field
+
+
+class ErrorEnvelope(BaseModel):
+    """Consistent shape returned for API errors."""
+
+    status: int
+    code: str
+    message: str
+    details: Any | None = None
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
 
 
 # ── Enums ──────────────────────────────────────────────
