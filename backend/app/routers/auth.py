@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.models.schemas import UserCreate, UserProfile
+from app.services.elo import build_default_user_profile, ensure_user_profile
 from app.utils.auth import get_current_user
 from app.utils.firebase_admin import get_db
 
@@ -34,20 +35,12 @@ async def register_user(
         data = doc.to_dict()
         return UserProfile(**data)
 
-    new_profile = {
-        "uid": uid,
-        "username": payload.username,
-        "email": payload.email,
-        "avatar_url": payload.avatar_url,
-        "clan_id": None,
-        "clan_role": None,
-        "trophies": 0,
-        "elo_rating": 1000,
-        "wars_participated": 0,
-        "wars_won": 0,
-        "problems_solved": 0,
-        "total_stars": 0,
-    }
+    new_profile = build_default_user_profile(
+        uid=uid,
+        username=payload.username,
+        email=payload.email,
+        avatar_url=payload.avatar_url,
+    )
     user_ref.set(new_profile)
     return UserProfile(**new_profile)
 
@@ -57,26 +50,6 @@ async def get_my_profile(current_user: dict = Depends(get_current_user)):
     """Get the authenticated user's profile."""
     db = get_db()
     uid = current_user["uid"]
-    doc = db.collection("users").document(uid).get()
-
-    if not doc.exists:
-        # Create initial profile on the fly if needed
-        default_profile = {
-            "uid": uid,
-            "username": current_user.get("name") or f"Warrior_{uid[:6]}",
-            "email": current_user.get("email", ""),
-            "avatar_url": "",
-            "clan_id": None,
-            "clan_role": None,
-            "trophies": 0,
-            "elo_rating": 1000,
-            "wars_participated": 0,
-            "wars_won": 0,
-            "problems_solved": 0,
-            "total_stars": 0,
-        }
-        db.collection("users").document(uid).set(default_profile)
-        return UserProfile(**default_profile)
-
-    return UserProfile(**doc.to_dict())
+    _, profile_data = ensure_user_profile(db, uid, current_user)
+    return UserProfile(**profile_data)
 

@@ -178,7 +178,7 @@ class WarEngine:
         Calculate standard ELO rating delta for Clan A and Clan B.
         Returns (new_clan_a_elo, new_clan_b_elo).
         """
-        k = k_factor or settings.ELO_K_FACTOR
+        k = settings.ELO_K_FACTOR if k_factor is None else k_factor
         expected_a = 1.0 / (1.0 + 10.0 ** ((clan_b_elo - clan_a_elo) / 400.0))
         expected_b = 1.0 - expected_a
 
@@ -192,7 +192,7 @@ class WarEngine:
         new_a = round(clan_a_elo + k * (actual_a - expected_a))
         new_b = round(clan_b_elo + k * (actual_b - expected_b))
 
-        return max(100, new_a), max(100, new_b)
+        return max(settings.MIN_ELO_FLOOR, new_a), max(settings.MIN_ELO_FLOOR, new_b)
 
     def create_war_instance(
         self,

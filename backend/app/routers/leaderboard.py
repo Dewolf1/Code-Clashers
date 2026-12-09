@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.config import settings
 from app.models.schemas import LeaderboardEntry
 from app.utils.firebase_admin import get_db
 
@@ -26,7 +27,7 @@ async def get_user_leaderboard(limit: int = 50):
             name=data.get("username", "Anonymous"),
             avatar_url=data.get("avatar_url", ""),
             trophies=data.get("trophies", 0),
-            elo_rating=data.get("elo_rating", 1000),
+            elo_rating=data.get("elo_rating", settings.DEFAULT_USER_ELO),
             wars_won=data.get("wars_won", 0),
         ))
         rank += 1
@@ -50,7 +51,7 @@ async def get_clan_leaderboard(limit: int = 50):
             name=data.get("name", "Clan"),
             avatar_url=data.get("badge_url", ""),
             trophies=data.get("clan_trophies", 0),
-            elo_rating=data.get("clan_elo", 1000),
+            elo_rating=data.get("clan_elo", settings.DEFAULT_CLAN_ELO),
             wars_won=data.get("wars_won", 0),
         ))
         rank += 1
