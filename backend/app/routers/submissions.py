@@ -25,6 +25,7 @@ from app.models.schemas import (
     TestResult,
 )
 from app.services.anti_cheat import anti_cheat_service
+from app.services.elo import ensure_user_profile
 from app.services.judge0 import judge0_client
 from app.services.profiler import profile_solution
 from app.services.war_engine import war_engine
@@ -618,15 +619,12 @@ async def submit_code(
 
     db.collection("submissions").document(sub_id).set(submission_record)
 
-    # Update user problem solve count and stars
-    user_ref = db.collection("users").document(uid)
-    u_doc = user_ref.get()
-    u_data = u_doc.to_dict() if u_doc.exists else {}
-    if u_doc.exists:
-        user_ref.update({
-            "problems_solved": u_data.get("problems_solved", 0) + (1 if status_enum == SubmissionStatus.ACCEPTED else 0),
-            "total_stars": u_data.get("total_stars", 0) + stars_earned,
-        })
+    # Upsert user profile if absent and update problem solve count and stars
+    user_ref, u_data = ensure_user_profile(db, uid, current_user)
+    user_ref.update({
+        "problems_solved": u_data.get("problems_solved", 0) + (1 if status_enum == SubmissionStatus.ACCEPTED else 0),
+        "total_stars": u_data.get("total_stars", 0) + stars_earned,
+    })
 
     # If this submission is part of a Clan War, record the attack
     if payload.war_id:

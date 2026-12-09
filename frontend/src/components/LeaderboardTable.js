@@ -55,7 +55,9 @@ export default function LeaderboardTable({ entries = [], type = "clans" }) {
             const isFirst = rank === 1;
             const isSecond = rank === 2;
             const isThird = rank === 3;
-            const tier = getTierInfo(entry.elo_rating || 1000);
+            const defaultElo = type === "clans" ? 1000 : 1200;
+            const eloValue = entry.elo_rating ?? defaultElo;
+            const tier = getTierInfo(eloValue);
 
             const rankColor = isFirst
               ? "text-[var(--tier-gold)]"
@@ -102,7 +104,7 @@ export default function LeaderboardTable({ entries = [], type = "clans" }) {
                   <AnimatedElo value={entry.trophies || 0} />
                 </td>
                 <td className="text-right font-mono tabular-nums text-[var(--color-accent)] font-bold text-base">
-                  <AnimatedElo value={entry.elo_rating || 1000} />
+                  <AnimatedElo value={eloValue} />
                 </td>
                 <td className="text-right">
                   <span className={`inline-block px-2.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase ${tier.cls}`}>

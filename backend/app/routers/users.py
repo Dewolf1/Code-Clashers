@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.config import settings
 from app.models.schemas import UserProfile, UserUpdate
+from app.services.elo import build_elo_snapshot
 from app.utils.auth import get_current_user
 from app.utils.firebase_admin import get_db
 
@@ -53,19 +55,23 @@ async def get_user_elo_history(uid: str):
     """Retrieve ELO rating trajectory for the specified user."""
     db = get_db()
     doc = db.collection("users").document(uid).get()
-    current_elo = 1200
+    current_elo = settings.DEFAULT_USER_ELO
+    history: list[dict] = []
     if doc.exists:
-        current_elo = doc.to_dict().get("elo_rating", 1200)
+        data = doc.to_dict()
+        current_elo = data.get("elo_rating", settings.DEFAULT_USER_ELO)
+        history = list(data.get("elo_history") or [])
 
-    # Trajectory leading up to current ELO
-    history = [
-        {"timestamp": "Match 1", "elo": 1000, "delta": 0},
-        {"timestamp": "Match 2", "elo": 1050, "delta": 50},
-        {"timestamp": "Match 3", "elo": 1030, "delta": -20},
-        {"timestamp": "Match 4", "elo": 1110, "delta": 80},
-        {"timestamp": "Match 5", "elo": 1180, "delta": 70},
-        {"timestamp": "Current", "elo": max(1000, current_elo), "delta": current_elo - 1180},
-    ]
+    if not history:
+        history = [
+            build_elo_snapshot(
+                timestamp="Initial",
+                elo=current_elo,
+                delta=0,
+                war_id=None,
+            )
+        ]
+
     return {
         "uid": uid,
         "current_elo": current_elo,

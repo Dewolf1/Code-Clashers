@@ -12,6 +12,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import StreamingResponse
 
+from app.config import settings
 from app.models.schemas import (
     CastSpellRequest,
     DefenseTrap,
@@ -25,6 +26,7 @@ from app.models.schemas import (
     WarSpell,
     WarStatus,
 )
+from app.services.elo import build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import generate_adversarial_traps
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user
@@ -374,6 +376,84 @@ async def get_active_war_for_clan(clan_id: str):
 # ── War Details by ID ───────────────────────────────────
 
 
+def _settle_war_elo(db, war_data: dict) -> None:
+    """Update clan & participant ELO ratings and append snapshot history once when a war ends."""
+    if war_data.get("elo_settled"):
+        return
+
+    war_id = war_data.get("war_id")
+    clan_a_id = war_data["clan_a_id"]
+    clan_b_id = war_data["clan_b_id"]
+    winner_id = war_data.get("winner_clan_id")
+    ended_at = datetime.now(timezone.utc).isoformat()
+
+    clan_a_ref = db.collection("clans").document(clan_a_id)
+    clan_b_ref = db.collection("clans").document(clan_b_id)
+    clan_a_doc = clan_a_ref.get()
+    clan_b_doc = clan_b_ref.get()
+
+    c_a = clan_a_doc.to_dict() if clan_a_doc.exists else {}
+    c_b = clan_b_doc.to_dict() if clan_b_doc.exists else {}
+
+    old_a_elo = c_a.get("clan_elo", settings.DEFAULT_CLAN_ELO)
+    old_b_elo = c_b.get("clan_elo", settings.DEFAULT_CLAN_ELO)
+    new_a_elo, new_b_elo = war_engine.calculate_elo_change(
+        old_a_elo, old_b_elo, winner_id, clan_a_id
+    )
+
+    for c_ref, c_doc, c_data, cid, opp_cid, old_elo, new_elo in (
+        (clan_a_ref, clan_a_doc, c_a, clan_a_id, clan_b_id, old_a_elo, new_a_elo),
+        (clan_b_ref, clan_b_doc, c_b, clan_b_id, clan_a_id, old_b_elo, new_b_elo),
+    ):
+        if not c_doc.exists:
+            continue
+        c_history = list(c_data.get("elo_history") or [])
+        c_history.append(build_elo_snapshot(ended_at, new_elo, new_elo - old_elo, war_id))
+        c_ref.update({
+            "clan_elo": new_elo,
+            "elo_history": c_history,
+            "current_war_id": None,
+            "wars_won": c_data.get("wars_won", 0) + (1 if winner_id == cid else 0),
+            "wars_lost": c_data.get("wars_lost", 0) + (1 if winner_id == opp_cid else 0),
+            "wars_drawn": c_data.get("wars_drawn", 0) + (1 if winner_id is None else 0),
+        })
+
+    attacks = war_data.get("attacks", [])
+    a_uids = set(c_a.get("member_uids", [])) | {
+        a.get("attacker_uid")
+        for a in attacks
+        if a.get("attacker_uid") and a.get("attacker_clan_id") == clan_a_id
+    }
+    b_uids = (
+        set(c_b.get("member_uids", []))
+        | {
+            a.get("attacker_uid")
+            for a in attacks
+            if a.get("attacker_uid") and a.get("attacker_clan_id") == clan_b_id
+        }
+    ) - a_uids
+
+    for p_uid, side_cid, opp_elo in (
+        [(u, clan_a_id, old_b_elo) for u in sorted(a_uids)]
+        + [(u, clan_b_id, old_a_elo) for u in sorted(b_uids)]
+    ):
+        u_ref, u_data = ensure_user_profile(db, p_uid)
+        old_u_elo = u_data.get("elo_rating", settings.DEFAULT_USER_ELO)
+        new_u_elo, _ = war_engine.calculate_elo_change(
+            old_u_elo, opp_elo, winner_id, side_cid
+        )
+        u_history = list(u_data.get("elo_history") or [])
+        u_history.append(build_elo_snapshot(ended_at, new_u_elo, new_u_elo - old_u_elo, war_id))
+        u_ref.update({
+            "elo_rating": new_u_elo,
+            "elo_history": u_history,
+            "wars_participated": u_data.get("wars_participated", 0) + 1,
+            "wars_won": u_data.get("wars_won", 0) + (1 if winner_id == side_cid else 0),
+        })
+
+    war_data["elo_settled"] = True
+
+
 @router.get("/{war_id}", response_model=WarResponse)
 async def get_war(war_id: str):
     """Get war status and detail, automatically transitioning state if time expired."""
@@ -390,40 +470,9 @@ async def get_war(war_id: str):
     # Recheck lifecycle transitions
     updated_data, changed = war_engine.update_war_lifecycle(war_data)
     if changed:
-        war_ref.set(updated_data)
-
-        # If war just ended, update clan records & ELO
         if updated_data.get("status") == WarStatus.ENDED.value:
-            clan_a_ref = db.collection("clans").document(updated_data["clan_a_id"])
-            clan_b_ref = db.collection("clans").document(updated_data["clan_b_id"])
-
-            clan_a_doc = clan_a_ref.get()
-            clan_b_doc = clan_b_ref.get()
-
-            if clan_a_doc.exists and clan_b_doc.exists:
-                c_a = clan_a_doc.to_dict()
-                c_b = clan_b_doc.to_dict()
-
-                winner_id = updated_data.get("winner_clan_id")
-                new_a_elo, new_b_elo = war_engine.calculate_elo_change(
-                    c_a.get("clan_elo", 1000),
-                    c_b.get("clan_elo", 1000),
-                    winner_id,
-                    c_a["clan_id"],
-                )
-
-                clan_a_ref.update({
-                    "clan_elo": new_a_elo,
-                    "current_war_id": None,
-                    "wars_won": c_a.get("wars_won", 0) + (1 if winner_id == c_a["clan_id"] else 0),
-                    "wars_lost": c_a.get("wars_lost", 0) + (1 if winner_id == c_b["clan_id"] else 0),
-                })
-                clan_b_ref.update({
-                    "clan_elo": new_b_elo,
-                    "current_war_id": None,
-                    "wars_won": c_b.get("wars_won", 0) + (1 if winner_id == c_b["clan_id"] else 0),
-                    "wars_lost": c_b.get("wars_lost", 0) + (1 if winner_id == c_a["clan_id"] else 0),
-                })
+            _settle_war_elo(db, updated_data)
+        war_ref.set(updated_data)
 
     return WarResponse(**updated_data)
 

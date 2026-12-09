@@ -7,6 +7,8 @@ from enum import Enum
 from typing import Any
 from pydantic import BaseModel, Field
 
+from app.config import settings
+
 
 class ErrorEnvelope(BaseModel):
     """Consistent shape returned for API errors."""
@@ -71,7 +73,8 @@ class UserProfile(BaseModel):
     clan_id: str | None = None
     clan_role: ClanRole | None = None
     trophies: int = 0
-    elo_rating: int = 1000
+    elo_rating: int = Field(default_factory=lambda: settings.DEFAULT_USER_ELO)
+    elo_history: list[dict[str, Any]] = Field(default_factory=list)
     wars_participated: int = 0
     wars_won: int = 0
     problems_solved: int = 0
@@ -103,7 +106,8 @@ class ClanResponse(BaseModel):
     member_count: int
     max_members: int = 15
     clan_trophies: int = 0
-    clan_elo: int = 1000
+    clan_elo: int = Field(default_factory=lambda: settings.DEFAULT_CLAN_ELO)
+    elo_history: list[dict[str, Any]] = Field(default_factory=list)
     wars_won: int = 0
     wars_lost: int = 0
     wars_drawn: int = 0

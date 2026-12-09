@@ -6,6 +6,7 @@ import secrets
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.config import settings
 from app.models.schemas import ClanCreate, ClanResponse, ClanRole
 from app.utils.auth import get_current_user
 from app.utils.firebase_admin import get_db
@@ -104,7 +105,8 @@ async def create_clan(
         "member_count": 1,
         "max_members": 15,
         "clan_trophies": 0,
-        "clan_elo": 1000,
+        "clan_elo": settings.DEFAULT_CLAN_ELO,
+        "elo_history": [],
         "wars_won": 0,
         "wars_lost": 0,
         "wars_drawn": 0,
