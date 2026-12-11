@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StarRating from "@/components/StarRating";
 import BattleTimer from "@/components/BattleTimer";
+import CodeEditor from "@/components/CodeEditor";
 import LeaderboardTable from "@/components/LeaderboardTable";
 import WarChatHUD from "@/components/WarChatHUD";
 import AccountDialog from "@/components/AccountDialog";
@@ -129,4 +130,17 @@ it("rejects invalid custom identities before saving", async () => {
   await userEvent.click(screen.getByText("Switch warrior"));
   await screen.findByRole("alert");
   expect(localStorage.getItem("coc_auth_token")).toBeNull();
+});
+
+it("shows the current challenge input hint instead of Two Sum in custom sandbox", async () => {
+  const palindromeProblem = {
+    problem_id: "prob_valid_palindrome",
+    examples: [{ input: "Never odd or even", output: "true" }],
+  };
+  render(<CodeEditor problem={palindromeProblem} />);
+  await userEvent.click(screen.getByRole("button", { name: "Run Output" }));
+  const inputBox = screen.getByLabelText("Custom standard input");
+  expect(inputBox.getAttribute("placeholder")).toBe("Never odd or even");
+  await userEvent.clear(inputBox);
+  expect(inputBox.getAttribute("placeholder")).not.toContain("2,7,11,15");
 });
