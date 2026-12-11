@@ -5,7 +5,7 @@ import { ShieldUser, X } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { demoMode, selectWarrior } from "@/lib/session";
 import { api } from "@/lib/api";
-import styles from "./AccountDialog.module.css";
+import "@/styles/account-dialog.css";
 
 export default function AccountDialog() {
   const dialog = useRef(null);
@@ -46,14 +46,14 @@ export default function AccountDialog() {
   }
 
   return <>
-    <button aria-label="Warrior account" title={user?.username || "Sign in"} className={styles.trigger}
+    <button aria-label="Warrior account" title={user?.username || "Sign in"} className="warrior-account-trigger"
       onClick={() => {
         setAudio(localStorage.getItem("coc_toast_audio") === "true");
         setError("");
         dialog.current.showModal();
       }}><ShieldUser size={19} /></button>
-    <dialog className={styles.card} ref={dialog} aria-labelledby="account-heading">
-      <button className={styles.close} aria-label="Close account" onClick={() => dialog.current.close()}><X size={20}/></button>
+    <dialog className="warrior-account-card" ref={dialog} aria-labelledby="account-heading">
+      <button className="warrior-account-close" aria-label="Close account" onClick={() => dialog.current.close()}><X size={20}/></button>
       <small>{demoMode ? "LOCAL ARENA  /  DEMO" : "WARRIOR ACCOUNT"}</small>
       <h2 id="account-heading">{user?.username || (create ? "Create account" : "Sign in")}</h2>
       <fieldset disabled={busy}>
