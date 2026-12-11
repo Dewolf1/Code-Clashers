@@ -38,6 +38,11 @@ def generate_benchmark_input(n: int, problem_id: str) -> str:
         return f"{','.join(nums)}\n{target}"
     elif problem_id == "prob_max_subarray":
         return ",".join(str(i % 20 - 9) for i in range(n))
+    elif problem_id == "prob_longest_substring":
+        # Repeat a mix of distinct and duplicate letters for the sliding window.
+        pattern = "abcabcbb"
+        repeats, remainder = divmod(n, len(pattern))
+        return pattern * repeats + pattern[:remainder]
     elif problem_id == "prob_valid_palindrome":
         # Palindrome of length N
         half = "abcde" * (n // 10 + 1)
