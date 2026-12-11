@@ -40,6 +40,7 @@
 }
 .practice-filter-buttons button { text-transform: capitalize; }
 .practice-filter-buttons button[aria-pressed="true"] { border-color: #caa075; color: #f3cea7; background: #3a2a20; }
+.practice-clear-filters { grid-column: 1 / -1; justify-self: start; min-height: 40px; }
 .practice-select { display: grid; gap: 3px; color: var(--color-ink-2); font-size: .73rem; }
 .practice-empty { padding: 18px; }
 

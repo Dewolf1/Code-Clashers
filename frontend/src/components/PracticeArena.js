@@ -54,6 +54,7 @@ function PracticeCatalog({ uid, loading }) {
   const [bookmarks, setBookmarks] = useState(() => readBookmarks(storageKey));
   const [bookmarkError, setBookmarkError] = useState(false);
   const savedToggle = useRef(null);
+  const searchInput = useRef(null);
   const [catalog, setCatalog] = useState(null);
   const [progress, setProgress] = useState(null);
   const [drafts, setDrafts] = useState(null);
@@ -99,6 +100,7 @@ function PracticeCatalog({ uid, loading }) {
   const query = params.get("q") || "";
   const difficulty = DIFFICULTIES.includes(params.get("difficulty")) ? params.get("difficulty") : "";
   const progressFilter = ["solved", "unsolved"].includes(params.get("status")) ? params.get("status") : "";
+  const hasFilters = Boolean(query || difficulty || progressFilter);
   const current = catalog?.retry === retry ? catalog : null;
   const progressEntries = progress?.uid === uid ? progress?.entries || [] : [];
   const byChallenge = new Map(progressEntries.map((item) => [item.problem_id, item]));
@@ -109,11 +111,22 @@ function PracticeCatalog({ uid, loading }) {
   const solved = all.filter((item) => byChallenge.get(item.problem_id)?.solved).length;
   const resume = all.find((item) => drafts?.uid === uid && item.problem_id === drafts?.last);
 
+  function updateFilters(changes) {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, "", url);
+  }
+
   function filter(key, value) {
-    const next = new URLSearchParams(window.location.search);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    window.history.replaceState(null, "", `/problems${next.size ? `?${next}` : ""}`);
+    updateFilters({ [key]: value });
+  }
+
+  function clearFilters() {
+    updateFilters({ q: "", difficulty: "", status: "" });
+    searchInput.current?.focus();
   }
 
   function toggleBookmark(problemId) {
@@ -142,7 +155,7 @@ function PracticeCatalog({ uid, loading }) {
     </header>
 
     <section className="practice-filters" aria-label="Filter challenges">
-      <label className="practice-search"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Search challenges"
+      <label className="practice-search"><Search size={18} aria-hidden="true" /><input ref={searchInput} type="search" aria-label="Search challenges"
         placeholder="Search challenges, categories, or tags" value={query} onChange={(event) => filter("q", event.target.value)} /></label>
       <div className="practice-filter-buttons" role="group" aria-label="Difficulty">
         {[["", "All"], ...DIFFICULTIES.map((id) => [id, id])].map(([id, label]) =>
@@ -157,6 +170,9 @@ function PracticeCatalog({ uid, loading }) {
       {uid && <button className="practice-bookmark practice-saved-filter" type="button"
         ref={savedToggle} aria-pressed={savedOnly} onClick={() => filter("saved", savedOnly ? "" : "1")}>
         <Bookmark size={16} aria-hidden="true" /> Saved
+      </button>}
+      {hasFilters && <button className="btn-secondary practice-clear-filters" type="button" onClick={clearFilters}>
+        Clear filters
       </button>}
     </section>
     {bookmarkError && <p className="battle-notice" role="alert">Could not update bookmarks. Check that this browser allows local storage.</p>}

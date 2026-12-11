@@ -6,9 +6,19 @@ import { useUser } from "@/context/UserContext";
 import { api } from "@/lib/api";
 
 vi.mock("@/context/UserContext", () => ({ useUser: vi.fn() }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  function subscribe(onChange) {
+    window.addEventListener("practice-test-navigation", onChange);
+    return () => window.removeEventListener("practice-test-navigation", onChange);
+  }
+  return {
+    useSearchParams() {
+      const search = useSyncExternalStore(subscribe, () => window.location.search);
+      return new URLSearchParams(search);
+    },
+  };
+});
 
 const challenges = [
   { problem_id: "sum", title: "Two Sum", difficulty: "easy", category: "Arrays" },
@@ -21,6 +31,11 @@ const identity = (uid) => ({ user: { uid }, loading: false });
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/problems");
+  const replaceState = window.history.replaceState.bind(window.history);
+  vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
+    replaceState(...args);
+    window.dispatchEvent(new Event("practice-test-navigation"));
+  });
   useUser.mockReturnValue(identity("ember"));
   vi.spyOn(api, "listProblems").mockResolvedValue(challenges);
   vi.spyOn(api, "getPracticeProgress").mockResolvedValue({ entries: [{ problem_id: "sum", solved: true }] });
@@ -65,8 +80,10 @@ it("combines Saved with search, difficulty and progress and isolates warriors", 
   await user.click(bookmark("Two Sum"));
   await user.click(bookmark("Palindrome"));
 
-  window.history.replaceState(null, "", "/problems?saved=1&difficulty=easy&q=arrays&status=solved");
-  view.rerender(<PracticeArena />);
+  await user.click(savedFilter());
+  await user.click(screen.getByRole("button", { name: "easy" }));
+  await user.type(screen.getByRole("searchbox"), "arrays");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Progress" }), "solved");
   await screen.findByRole("progressbar", { name: "Challenges solved" });
   expect(screen.getByRole("link", { name: /Two Sum/ })).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Palindrome/ })).toBeNull();
@@ -80,4 +97,39 @@ it("combines Saved with search, difficulty and progress and isolates warriors", 
   view.rerender(<PracticeArena />);
   await screen.findByRole("link", { name: /Two Sum/ });
   expect(bookmark("Two Sum").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("clears search, difficulty and progress with the keyboard and preserves other URL state", async () => {
+  window.history.replaceState(null, "", "/problems?q=arrays&difficulty=easy&status=solved&source=home#catalog");
+  const user = userEvent.setup();
+  render(<PracticeArena />);
+  await screen.findByRole("progressbar", { name: "Challenges solved" });
+  expect(screen.queryByRole("link", { name: /Palindrome/ })).toBeNull();
+
+  const clear = screen.getByRole("button", { name: "Clear filters" });
+  clear.focus();
+  await user.keyboard("[Enter]");
+
+  const search = screen.getByRole("searchbox", { name: "Search challenges" });
+  expect(search.value).toBe("");
+  expect(document.activeElement).toBe(search);
+  expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("combobox", { name: "Progress" }).value).toBe("");
+  expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  screen.getByRole("link", { name: /Palindrome/ });
+  expect(window.location.search + window.location.hash).toBe("?source=home#catalog");
+});
+
+it("preserves the Saved view when clearing the other filters", async () => {
+  window.history.replaceState(null, "", "/problems?saved=1&q=missing");
+  localStorage.setItem("coc:practice:bookmarks:ember", JSON.stringify(["sum"]));
+  const user = userEvent.setup();
+  render(<PracticeArena />);
+  await screen.findByText("No bookmarked challenges match these filters.");
+
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  screen.getByRole("link", { name: /Two Sum/ });
+  expect(screen.queryByRole("link", { name: /Palindrome/ })).toBeNull();
+  expect(savedFilter().getAttribute("aria-pressed")).toBe("true");
+  expect(window.location.search).toBe("?saved=1");
 });
