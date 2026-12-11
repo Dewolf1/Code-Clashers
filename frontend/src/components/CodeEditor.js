@@ -480,7 +480,11 @@ export default function CodeEditor({
   const submitRef = useRef(null);
 
   // Custom Input Sandbox State
-  const [customInput, setCustomInput] = useState(() => (problem?.examples?.[0]?.input ?? ""));
+  const defaultSampleInput = problem?.examples?.[0]?.input ?? "";
+  const [customInput, setCustomInput] = useState(defaultSampleInput);
+  useEffect(() => {
+    setCustomInput(problem?.examples?.[0]?.input ?? "");
+  }, [problemId]);
   const [customRunResult, setCustomRunResult] = useState(null);
   const [isRunningCustom, setIsRunningCustom] = useState(false);
 
@@ -990,7 +994,7 @@ export default function CodeEditor({
                 aria-label="Custom standard input"
                 value={customInput}
                 onChange={(e) => setCustomInput(e.target.value)}
-                placeholder="Line 1: 2,7,11,15&#10;Line 2: 9"
+                placeholder={defaultSampleInput || "Enter custom standard input..."}
                 className="w-full bg-[var(--color-paper)] border border-[var(--color-rule-2)] rounded p-2.5 text-xs font-mono text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-focus)]"
               />
             </div>
