@@ -16,9 +16,9 @@ from app.utils.firebase_admin import get_db
 router = APIRouter()
 
 def _write_membership(db, operation):
-    if not hasattr(db, "transaction"):
-        return operation(lambda ref: ref.get(), lambda ref, data: ref.set(data),
-                         lambda ref, data: ref.update(data), lambda ref: ref.delete())
+    if hasattr(db, "atomic"):
+        return db.atomic(lambda: operation(lambda ref: ref.get(), lambda ref, data: ref.set(data),
+                                           lambda ref, data: ref.update(data), lambda ref: ref.delete()))
 
     from firebase_admin import firestore
 

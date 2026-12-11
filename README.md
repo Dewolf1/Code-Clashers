@@ -11,7 +11,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](backend/)
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white)](backend/)
 [![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4_OKLCH-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](frontend/src/styles/tokens.css)
-[![Tests](https://img.shields.io/badge/Backend_Tests-48_Passing-22C55E?style=for-the-badge)](#testing--verification)
+[![Tests](https://img.shields.io/badge/Backend_Tests-unittest-22C55E?style=for-the-badge)](#testing--verification)
 [![CI](https://github.com/Dewolf1/Code-Clashers/actions/workflows/ci.yml/badge.svg)](https://github.com/Dewolf1/Code-Clashers/actions/workflows/ci.yml)
 
 *Form algorithmic Clans, fortify defense bases with custom edge-case traps, cast Clan Castle tactical spells, launch code attacks in an isolated polyglot sandbox, and climb the global ELO ladder.*
@@ -171,7 +171,7 @@ flowchart TD
     end
 
     subgraph Persistence ["Storage & External Execution"]
-        STORE[("Firebase Firestore / In-Memory Mock DB")]
+        STORE[("Firebase Firestore / Local SQLite")]
         J0["Optional Judge0 Docker Cluster"]
     end
 
@@ -245,7 +245,7 @@ Clash of codes/
 │   │   │   └── war_engine.py          # Star calculator, lifecycle transitions, war builder
 │   │   └── utils/
 │   │       ├── auth.py                # Firebase ID token verification + DEBUG dev bypass
-│   │       ├── firebase_admin.py      # Firestore client with local in-memory mock fallback
+│   │       ├── firebase_admin.py      # Firestore client with local SQLite fallback
 │   │       └── rate_limiter.py        # Sliding-window token bucket rate limiter
 │   ├── requirements.txt
 │   └── tests/
@@ -283,7 +283,15 @@ Copy the template environment variables and customize if connecting Firebase or 
 ```bash
 cp .env.example backend/.env
 ```
-By default (`FASTAPI_DEBUG=true`), the backend seamlessly initializes an **in-memory Firestore mock**, auto-seeds starter algorithmic challenges and `demo_war`, and accepts `dev_*` bearer tokens so you can test locally with zero external cloud setup.
+Without a configured Firestore client, the API saves local game progress in `backend/data/clash_arena.db`. Debug mode accepts `dev_*` player tokens. Use the same player token after a restart. Browser editor drafts stay on the device where you wrote them.
+
+#### Local saves
+
+- Set `SQLITE_PATH` in `backend/.env` to choose another file. Use an absolute path to share the same save across launch directories.
+- Set `MOCK_MEMORY_ONLY=true` for an ephemeral demo or isolated tests. This skips Firestore and SQLite. Remove the override to reopen your existing save.
+- Back up the database while the API is stopped by copying the entire `backend/data/` directory, including any SQLite journal files, to a private location. Restore the directory with the API stopped. For a custom path, copy the database and its adjacent journal files together.
+- Keep saves private. They include submitted code, account data and direct messages. Existing memory-only sessions cannot be recovered from disk after shutdown.
+- Timers continue in UTC while the API is offline. Reopening the relevant match settles expired deadlines. Online presence requires a new live connection.
 
 ### 2. Install Dependencies
 ```bash
@@ -337,7 +345,7 @@ If Judge0 is offline, `submissions.py` automatically fails over to the local POS
 
 ## Testing & Verification
 
-The project includes **48 automated Python `unittest` suites** plus Next.js 16 Turbopack production build verification:
+The project includes automated Python `unittest` suites plus Next.js 16 Turbopack production build verification:
 
 - [`backend/tests/test_services.py`](backend/tests/test_services.py) — **14 unit tests** covering ELO math, BVA/EP trap fuzzing, empirical Big-O curve classification, AST normalization, LLM fingerprinting, and bulk-paste detection.
 - [`backend/tests/test_routers.py`](backend/tests/test_routers.py) — **13 integration tests** via FastAPI `TestClient` exercising wars, spells, AI traps, target locking, clans/invites, tournament brackets, custom-run, and full attack submissions.
@@ -346,8 +354,8 @@ The project includes **48 automated Python `unittest` suites** plus Next.js 16 T
 Run the backend test suite and frontend build verification:
 
 ```bash
-# Run all 48 backend tests
-PYTHONPATH=backend backend/.venv/bin/python3 -m unittest discover backend/tests -v
+# Run backend tests without touching your local save
+MOCK_MEMORY_ONLY=true PYTHONPATH=backend backend/.venv/bin/python3 -m unittest discover backend/tests -v
 
 # Verify Next.js 16 production build
 cd frontend && npm run build

@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from app.config import settings
+from app.utils.sqlite_store import SqliteFirestoreClient
 
 logger = logging.getLogger("firebase_admin")
 
@@ -94,6 +95,10 @@ class MockFirestoreClient:
     def __init__(self):
         self._store: dict[str, dict[str, dict]] = {}
 
+    def atomic(self, operation):
+        # In-memory handlers execute synchronously on the development event loop.
+        return operation()
+
     def collection(self, name: str) -> MockFirestoreCollection:
         return MockFirestoreCollection(name, self._store)
 
@@ -115,7 +120,7 @@ def init_firebase():
             cred = credentials.ApplicationDefault()
             _app = firebase_admin.initialize_app(cred, {"projectId": settings.FIREBASE_PROJECT_ID})
     except Exception as exc:
-        logger.warning("Firebase Admin initialization skipped: %s. Using local memory mock.", exc)
+        logger.warning("Firebase Admin initialization skipped: %s. Using local storage.", exc)
         _app = None
 
     return _app
@@ -130,9 +135,13 @@ def verify_id_token(id_token: str) -> dict:
 
 
 def get_db():
-    """Return live Firestore client if configured, otherwise in-memory mock client."""
+    """Select the explicit test store, configured Firestore, or local SQLite."""
     global _db
     if _db is not None:
+        return _db
+
+    if settings.MOCK_MEMORY_ONLY:
+        _db = MockFirestoreClient()
         return _db
 
     app = init_firebase()
@@ -142,9 +151,10 @@ def get_db():
             _db = firestore.client()
             return _db
         except Exception as exc:
-            logger.warning("Firestore client connect failed: %s. Falling back to mock.", exc)
+            logger.warning("Firestore client connect failed: %s. Using local storage.", exc)
 
-    _db = MockFirestoreClient()
+    _db = SqliteFirestoreClient(settings.SQLITE_PATH)
+    logger.info("Local game progress stored in %s", _db.path)
     return _db
 
 
@@ -157,8 +167,8 @@ def run_atomic(db, operation):
             save(ref, data)
         return result
 
-    if isinstance(db, MockFirestoreClient):
-        return apply(lambda ref: ref.get(), lambda ref, data: ref.set(data, merge=True))
+    if hasattr(db, "atomic"):
+        return db.atomic(lambda: apply(lambda ref: ref.get(), lambda ref, data: ref.set(data, merge=True)))
 
     from firebase_admin import firestore
 

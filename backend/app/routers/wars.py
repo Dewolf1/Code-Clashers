@@ -110,10 +110,9 @@ TRAP_CAPACITY = 6
 
 def _matchmaking_update(db, operation):
     """Serialize queue changes in Firestore and apply them atomically."""
-    if not hasattr(db, "transaction"):
-        # Mock operations run synchronously on the server event loop.
-        return operation(lambda ref: ref.get(), lambda query: query.stream(),
-                         lambda ref, data: ref.set(data), lambda ref, data: ref.update(data))
+    if hasattr(db, "atomic"):
+        return db.atomic(lambda: operation(lambda ref: ref.get(), lambda query: query.stream(),
+                                           lambda ref, data: ref.set(data), lambda ref, data: ref.update(data)))
 
     from firebase_admin import firestore
 
@@ -690,8 +689,8 @@ def _update_war_tactics(war_id, uid, action):
         save(war)
         return result
 
-    if not hasattr(db, "transaction"):
-        return update(ref.get(), ref.set)
+    if hasattr(db, "atomic"):
+        return db.atomic(lambda: update(ref.get(), ref.set))
 
     from firebase_admin import firestore
 
