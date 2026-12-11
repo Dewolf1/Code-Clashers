@@ -49,14 +49,17 @@ def generate_benchmark_input(n: int, problem_id: str) -> str:
         return " ".join(str(i) for i in range(n))
 
 
-def fit_complexity(data_points: list[dict[str, Any]]) -> str:
+MIN_BENCHMARK_SAMPLES = 3
+
+
+def fit_complexity(data_points: list[dict[str, Any]]) -> str | None:
     """
     Empirical curve fitting to estimate asymptotic complexity:
     Compares correlation with O(1), O(N), O(N log N), O(N^2).
     """
     valid = [p for p in data_points if p.get("time_ms", -1) > 0]
-    if len(valid) < 3:
-        return "O(N)"
+    if len(valid) < MIN_BENCHMARK_SAMPLES:
+        return None
 
     times = [max(0.01, p["time_ms"]) for p in valid]
     ns = [p["n"] for p in valid]
@@ -168,7 +171,7 @@ def profile_solution(
                 timeout=3.0,
                 preexec_fn=preexec,
             )
-            elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+            elapsed_ms = max(0.01, round((time.perf_counter() - t0) * 1000, 2))
             if proc.returncode != 0:
                 elapsed_ms = -1.0
             benchmarks.append({"n": n, "time_ms": elapsed_ms})
@@ -177,8 +180,22 @@ def profile_solution(
 
         # Compute theoretical baselines normalized to first positive benchmark
         valid_b = [b for b in benchmarks if b["time_ms"] > 0]
-        base_t = valid_b[0]["time_ms"] if valid_b else 1.0
-        base_n = valid_b[0]["n"] if valid_b else 100
+        if estimated is None:
+            return {
+                "benchmarks": benchmarks,
+                "baseline_quadratic": [],
+                "baseline_linear": [],
+                "estimated_complexity": None,
+                "status": "insufficient_data",
+                "error": (
+                    f"{len(valid_b)} of {len(benchmarks)} benchmark runs completed successfully. "
+                    f"At least {MIN_BENCHMARK_SAMPLES} are needed to estimate complexity. "
+                    "Check that your solution handles the generated inputs, then rerun."
+                ),
+            }
+
+        base_t = valid_b[0]["time_ms"]
+        base_n = valid_b[0]["n"]
 
         baseline_quadratic = [
             {"n": b["n"], "time_ms": round(base_t * ((b["n"] / base_n) ** 2), 2)}
@@ -201,7 +218,8 @@ def profile_solution(
             "benchmarks": benchmarks,
             "baseline_quadratic": [],
             "baseline_linear": [],
-            "estimated_complexity": "O(N²) or Higher (Timeout Exceeded)",
+            "estimated_complexity": None,
+            "error": "A benchmark run exceeded its time limit.",
             "status": "timeout",
         }
     except Exception as exc:
@@ -210,7 +228,8 @@ def profile_solution(
             "baseline_quadratic": [],
             "baseline_linear": [],
             "estimated_complexity": "Indeterminate",
-            "status": f"error: {exc}",
+            "status": "error",
+            "error": str(exc),
         }
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)

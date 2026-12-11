@@ -738,6 +738,8 @@ export default function CodeEditor({
     });
   };
 
+  const benchmarkSamples = profileResult?.benchmarks ?? [];
+  const baselineTime = benchmarkSamples.find((sample) => sample.time_ms > 0)?.time_ms;
   const resultStatus = submissionResult?.status;
   const isAccepted = resultStatus === "accepted";
   const isRuntimeError = resultStatus === "runtime_error";
@@ -1111,9 +1113,9 @@ export default function CodeEditor({
                   Click &ldquo;Run Big-O Benchmark&rdquo; to execute your solution against expanding input sizes. We will fit the resulting empirical curve to detect O(1), O(N), O(N log N), or O(N²).
                 </p>
               </div>
-            ) : profileResult.status === "error" || profileResult.status === "compilation_error" ? (
+            ) : profileResult.status !== "success" ? (
               <div className="p-4 rounded-lg bg-[var(--color-bad-soft)] border border-[var(--color-bad)] text-xs font-mono text-[var(--color-bad)] space-y-1">
-                <span className="font-bold block">✗ Profiling Failed</span>
+                <span className="font-bold block">{profileResult.status === "insufficient_data" ? "Insufficient benchmark data" : "✗ Profiling Failed"}</span>
                 <p>{profileResult.error || "Execution terminated unexpectedly during benchmark."}</p>
               </div>
             ) : (
@@ -1136,43 +1138,43 @@ export default function CodeEditor({
 
                 {/* SVG Line Chart */}
                 <ComplexityChart
-                  benchmarks={profileResult.benchmarks || []}
+                  benchmarks={benchmarkSamples}
                   baselineQuadratic={profileResult.baseline_quadratic || []}
                   baselineLinear={profileResult.baseline_linear || []}
                   estimatedComplexity={profileResult.estimated_complexity}
                 />
 
-                {/* Scaling Data Table */}
-                <div className="bg-[var(--color-paper-3)] rounded border border-[var(--color-rule)] overflow-hidden">
-                  <table className="w-full text-xs font-mono text-left">
-                    <thead className="bg-[var(--color-paper-2)] border-b border-[var(--color-rule)] text-[10px] uppercase text-[var(--color-muted)]">
-                      <tr>
-                        <th className="py-2 px-3">Input Size (N)</th>
-                        <th className="py-2 px-3">Elapsed Time</th>
-                        <th className="py-2 px-3">Relative Growth</th>
-                        <th className="py-2 px-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-rule)]">
-                      {(profileResult.benchmarks || []).map((b, idx, arr) => {
-                        const baseTime = arr[0]?.time_ms || 1;
-                        const growth = (b.time_ms / (baseTime || 1)).toFixed(2);
-                        return (
-                          <tr key={idx} className="hover:bg-[var(--color-paper-2)] transition-colors">
-                            <td className="py-2 px-3 font-bold text-[var(--color-ink)]">N = {b.n.toLocaleString()}</td>
-                            <td className="py-2 px-3 text-[var(--color-accent)] tabular-nums">{b.time_ms >= 0 ? `${b.time_ms} ms` : "Failed"}</td>
-                            <td className="py-2 px-3 text-[var(--color-muted)] tabular-nums">{b.time_ms >= 0 ? `${growth}x` : "-"}</td>
-                            <td className="py-2 px-3">
-                              <span className={`text-[10px] font-bold ${b.time_ms >= 0 ? "text-[var(--color-ok)]" : "text-[var(--color-bad)]"}`}>
-                                {b.time_ms >= 0 ? "PASSED" : "FAILED"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+              </div>
+            )}
+            {!isProfiling && benchmarkSamples.length > 0 && (
+              <div className="bg-[var(--color-paper-3)] rounded border border-[var(--color-rule)] overflow-hidden">
+                <table className="w-full text-xs font-mono text-left">
+                  <thead className="bg-[var(--color-paper-2)] border-b border-[var(--color-rule)] text-[10px] uppercase text-[var(--color-muted)]">
+                    <tr>
+                      <th className="py-2 px-3">Input Size (N)</th>
+                      <th className="py-2 px-3">Elapsed Time</th>
+                      <th className="py-2 px-3">Relative Growth</th>
+                      <th className="py-2 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-rule)]">
+                    {benchmarkSamples.map((b) => {
+                      const growth = baselineTime && b.time_ms > 0 ? `${(b.time_ms / baselineTime).toFixed(2)}x` : "–";
+                      return (
+                        <tr key={b.n} className="hover:bg-[var(--color-paper-2)] transition-colors">
+                          <td className="py-2 px-3 font-bold text-[var(--color-ink)]">N = {b.n.toLocaleString()}</td>
+                          <td className="py-2 px-3 text-[var(--color-accent)] tabular-nums">{b.time_ms >= 0 ? `${b.time_ms} ms` : "Failed"}</td>
+                          <td className="py-2 px-3 text-[var(--color-muted)] tabular-nums">{growth}</td>
+                          <td className="py-2 px-3">
+                            <span className={`text-[10px] font-bold ${b.time_ms >= 0 ? "text-[var(--color-ok)]" : "text-[var(--color-bad)]"}`}>
+                              {b.time_ms >= 0 ? "PASSED" : "FAILED"}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

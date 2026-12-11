@@ -82,3 +82,24 @@ it("clears sandbox output when custom input changes and keeps the benchmark", as
   await user.click(button("Complexity Profiler"));
   screen.getByText(profile.error);
 });
+
+it("shows insufficient benchmark data and preserves completed measurements", async () => {
+  const error = "1 of 5 benchmark runs completed successfully.";
+  vi.spyOn(api, "profileCode").mockResolvedValue({
+    status: "insufficient_data",
+    error,
+    estimated_complexity: null,
+    benchmarks: [{ n: 100, time_ms: -1 }, { n: 500, time_ms: 12 }],
+  });
+  render(<CodeEditor problem={problem} />);
+  const user = userEvent.setup();
+
+  await user.click(button("Complexity Profiler"));
+  await user.click(button(/Run Big-O Benchmark/));
+  await screen.findByText("Insufficient benchmark data");
+  screen.getByText(error);
+  screen.getByText("12 ms");
+  screen.getByText("1.00x");
+  screen.getByText("FAILED");
+  expect(screen.queryByText(/Empirical Fit Complete/)).toBeNull();
+});

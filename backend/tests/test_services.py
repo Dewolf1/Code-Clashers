@@ -7,7 +7,9 @@ Unit tests for Clash of Codes core backend services:
 """
 
 import math
+import subprocess
 import unittest
+from unittest.mock import patch
 
 from app.services.elo import (
     K_FACTOR,
@@ -23,6 +25,7 @@ from app.services.fuzzer import (
 from app.services.profiler import (
     generate_benchmark_input,
     fit_complexity,
+    profile_solution,
 )
 from app.services.anti_cheat import (
     PythonASTNormalizer,
@@ -106,6 +109,37 @@ class TestProfilerService(unittest.TestCase):
                 data = generate_benchmark_input(size, "prob_valid_palindrome")
                 self.assertEqual(len(data), size)
                 self.assertEqual(data, data[::-1])
+
+    def test_profile_requires_three_successful_measurements(self):
+        for successes in range(4):
+            with self.subTest(successes=successes):
+                # Fail the first size so baseline normalization must use a later sample.
+                exit_codes = [1] + [0] * successes + [1] * (4 - successes)
+                runs = [subprocess.CompletedProcess([], code) for code in exit_codes]
+                clock = [tick for i in range(5) for tick in (float(i), i + 0.01)]
+                with patch("app.services.profiler.subprocess.run", side_effect=runs), \
+                        patch("app.services.profiler.time.perf_counter", side_effect=clock):
+                    report = profile_solution("pass")
+
+                self.assertEqual(len(report["benchmarks"]), 5)
+                self.assertEqual(sum(b["time_ms"] > 0 for b in report["benchmarks"]), successes)
+                if successes < 3:
+                    self.assertEqual(report["status"], "insufficient_data")
+                    self.assertIn(f"{successes} of 5", report["error"])
+                    self.assertIsNone(report["estimated_complexity"])
+                    self.assertEqual(report["baseline_linear"], [])
+                    self.assertEqual(report["baseline_quadratic"], [])
+                else:
+                    self.assertEqual(report["status"], "success")
+                    self.assertIn("O(1)", report["estimated_complexity"])
+                    for key in ("baseline_linear", "baseline_quadratic"):
+                        self.assertEqual(report[key][1], {"n": 500, "time_ms": 10.0})
+
+    def test_crashing_python_profile_does_not_report_success(self):
+        report = profile_solution("raise ValueError('benchmark fixture')")
+        self.assertEqual(report["status"], "insufficient_data")
+        self.assertIn("0 of 5", report["error"])
+        self.assertTrue(all(sample["time_ms"] == -1 for sample in report["benchmarks"]))
 
     def test_fit_complexity_constant(self):
         """Flat timing profile classifies as O(1) Constant Time."""
