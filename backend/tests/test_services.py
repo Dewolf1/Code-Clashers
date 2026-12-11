@@ -161,3 +161,23 @@ class TestAntiCheatService(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StructuralMatchTests(unittest.TestCase):
+    def test_multilingual_renames(self):
+        from app.services.anti_cheat import normalize_code, CANONICAL_LLM_CORPUS, anti_cheat_service
+        for entries in CANONICAL_LLM_CORPUS.values():
+            self.assertTrue({"python", "javascript", "cpp"} <= {e["language"] for e in entries})
+        for lang in ("javascript", "cpp"):
+            code = next(e["code"] for e in CANONICAL_LLM_CORPUS["prob_max_subarray"] if e["language"] == lang)
+            renamed = code.replace("nums", "arr").replace("best", "answer")
+            report = anti_cheat_service.evaluate_submission("prob_max_subarray", renamed, lang)
+            self.assertEqual(report["highest_similarity_pct"], 100)
+        for lang in ("java", "go"):
+            self.assertEqual(normalize_code("a=a+b", lang), normalize_code("x=x+y", lang))
+            self.assertNotEqual(normalize_code("a=a+b", lang), normalize_code("x=y+y", lang))
+
+    def test_comments(self):
+        from app.services.anti_cheat import detect_llm_fingerprints, normalize_code
+        self.assertEqual(len(detect_llm_fingerprints("// Time Complexity: O(n)\n/* Space Complexity: O(1) */")), 2)
+        self.assertIn("https://", normalize_code('url="https://example.org"; // note', "js"))

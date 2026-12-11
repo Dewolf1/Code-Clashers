@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+from app.services.go_runner import build_go, go_limits
 import sys
 import tempfile
 import time
@@ -35,6 +36,8 @@ def generate_benchmark_input(n: int, problem_id: str) -> str:
         nums = [str(i * 2 + 1) for i in range(n)]
         target = str((n - 1) * 2 + 2)
         return f"{','.join(nums)}\n{target}"
+    elif problem_id == "prob_max_subarray":
+        return ",".join(str(i % 20 - 9) for i in range(n))
     elif problem_id == "prob_valid_palindrome":
         # Palindrome of length N
         half = "abcde" * (n // 10 + 1)
@@ -98,13 +101,13 @@ def profile_solution(
             with open(js_file, "w", encoding="utf-8") as f:
                 f.write(source_code)
             exec_cmd = [node_bin, js_file]
-        elif lang in ["cpp", "c++", "cxx"]:
-            cpp_file = os.path.join(temp_dir, "solution.cpp")
+        elif lang in ["cpp", "c++", "cxx", "go", "golang"]:
+            source_file = os.path.join(temp_dir, "main.go" if lang in ("go", "golang") else "solution.cpp")
             bin_file = os.path.join(temp_dir, "solution")
-            with open(cpp_file, "w", encoding="utf-8") as f:
+            with open(source_file, "w", encoding="utf-8") as f:
                 f.write(source_code)
-            c_proc = subprocess.run(
-                ["g++", "-O2", "-std=c++17", cpp_file, "-o", bin_file],
+            c_proc = build_go(source_file, bin_file) if lang in ("go", "golang") else subprocess.run(
+                ["g++", "-O2", "-std=c++17", source_file, "-o", bin_file],
                 capture_output=True,
                 timeout=8.0,
                 preexec_fn=preexec,
@@ -119,6 +122,8 @@ def profile_solution(
                     "error": c_proc.stderr.decode("utf-8", errors="replace").strip(),
                 }
             exec_cmd = [bin_file]
+            if lang in ("go", "golang") and sys.platform == "linux":
+                preexec = go_limits()
         elif lang in ["java"]:
             match = re.search(r"public\s+class\s+(\w+)", source_code)
             class_name = match.group(1) if match else "Solution"

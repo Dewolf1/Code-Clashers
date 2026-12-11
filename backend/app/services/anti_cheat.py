@@ -165,6 +165,73 @@ class PythonASTNormalizer(ast.NodeTransformer):
         return node
 
 
+# Short algorithm references, separate from attributed examples above.
+_REFERENCES = {
+    "prob_two_sum": {
+        "cpp": "vector<int> solve(vector<int>& nums,int target){unordered_map<int,int> seen; for(int i=0;i<nums.size();i++){int d=target-nums[i]; if(seen.count(d)) return {seen[d],i}; seen[nums[i]]=i;} return {};}",
+    },
+    "prob_valid_palindrome": {
+        "javascript": "function valid(s){const clean=s.toLowerCase().replace(/[^a-z0-9]/g,'');return clean===clean.split('').reverse().join('');}",
+        "cpp": "bool valid(string s){int l=0,r=s.size()-1;while(l<r){if(!isalnum(s[l])) l++; else if(!isalnum(s[r])) r--; else if(tolower(s[l++])!=tolower(s[r--])) return false;}return true;}",
+    },
+    "prob_longest_substring": {
+        "python": """def longest(s):
+    last = {}
+    start = best = 0
+    for i, c in enumerate(s):
+        start = max(start, last.get(c, -1) + 1)
+        last[c] = i
+        best = max(best, i - start + 1)
+    return best""",
+        "javascript": "function longest(s){const seen=new Map();let l=0,best=0;for(let r=0;r<s.length;r++){if(seen.has(s[r])) l=Math.max(l,seen.get(s[r])+1);seen.set(s[r],r);best=Math.max(best,r-l+1);}return best;}",
+        "cpp": "int longest(string s){unordered_map<char,int> seen;int l=0,best=0;for(int r=0;r<s.size();r++){if(seen.count(s[r])) l=max(l,seen[s[r]]+1);seen[s[r]]=r;best=max(best,r-l+1);}return best;}",
+    },
+    "prob_max_subarray": {
+        "python": """def solve(nums):
+    cur = best = nums[0]
+    for n in nums[1:]:
+        cur = max(n, cur + n)
+        best = max(best, cur)
+    return best""",
+        "javascript": "function solve(nums){let cur=nums[0],best=cur;for(let i=1;i<nums.length;i++){cur=Math.max(nums[i],cur+nums[i]);best=Math.max(best,cur);}return best;}",
+        "cpp": "int solve(vector<int>& nums){int cur=nums[0],best=cur;for(int i=1;i<nums.size();i++){cur=max(nums[i],cur+nums[i]);best=max(best,cur);}return best;}",
+    },
+}
+for _problem, _variants in _REFERENCES.items():
+    for _language, _code in _variants.items():
+        CANONICAL_LLM_CORPUS.setdefault(_problem, []).append(
+            {"source": "Algorithm reference", "language": _language, "code": _code}
+        )
+
+_RESERVED = set("""
+if else switch case default for while break do continue return true false null nil
+try catch finally throw throws new this super class interface extends implements
+public private protected final static abstract package import export from const
+let var function async await typeof instanceof in of void delete yield enum
+func range go defer chan select type struct map make append len cap fmt
+int int32 int64 float float64 double bool boolean char string byte rune long short
+unsigned signed using namespace std include template auto vector unordered_map
+unordered_set pair size_t cin cout endl stringstream String Integer List ArrayList
+HashMap Map Set Math System Arrays Array Object Number console
+""".split())
+_TOKEN = re.compile(
+    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|[a-zA-Z_$][\w$]*|\d+|[^\s]"""
+)
+
+
+def _normalize_identifiers(code):
+    identifiers = {}
+    tokens = []
+    for match in _TOKEN.finditer(code):
+        token = match.group()
+        if token.startswith(("//", "/*")):
+            continue
+        if token not in _RESERVED and re.match(r"[a-zA-Z_$]", token):
+            token = identifiers.setdefault(token, f"ID_{len(identifiers)}")
+        tokens.append(token)
+    return " ".join(tokens)
+
+
 def normalize_code(code: str, language: str = "python") -> str:
     """Normalize code to its canonical structural representation."""
     lang = language.lower()
@@ -176,7 +243,9 @@ def normalize_code(code: str, language: str = "python") -> str:
         except Exception:
             pass
 
-    # Generic regex normalizer for JS / C++ / fallback
+    if lang in {"javascript", "js", "node", "nodejs", "cpp", "c++", "cxx", "java", "go", "golang"}:
+        return _normalize_identifiers(code)
+
     stripped = re.sub(r"//.*|/\*[\s\S]*?\*/|#.*", "", code)
     # Normalize variable identifiers while keeping keywords
     tokens = re.findall(r"[A-Za-z_]\w+|[0-9]+|[^\s\w]", stripped)
@@ -208,12 +277,12 @@ def compute_cosine_similarity(vec_a: Counter[str], vec_b: Counter[str]) -> float
 # 3. LLM Hallmarks & Fingerprint Detector
 # ═══════════════════════════════════════════════════════════════════════
 LLM_SIGNATURE_PATTERNS = [
-    (r"#\s*Time\s*Complexity\s*:\s*O\(", "LLM Docstring: 'Time Complexity: O(...)'"),
-    (r"#\s*Space\s*Complexity\s*:\s*O\(", "LLM Docstring: 'Space Complexity: O(...)'"),
-    (r"###\s*Approach|###\s*Explanation", "Markdown Section Headers in Code"),
+    (r"(?:#|//|/\*+|^\s*\*)\s*Time\s*Complexity\s*:\s*O\(", "LLM Docstring: 'Time Complexity: O(...)'"),
+    (r"(?:#|//|/\*+|^\s*\*)\s*Space\s*Complexity\s*:\s*O\(", "LLM Docstring: 'Space Complexity: O(...)'"),
+    (r"##(?:#|//|/\*+|^\s*\*)\s*Approach|##(?:#|//|/\*+|^\s*\*)\s*Explanation", "Markdown Section Headers in Code"),
     (r"```python|```cpp|```javascript", "Markdown Codeblock Delimiters"),
     (r"Here\s+is\s+the\s+complete\s+solution", "ChatGPT Chat Filler Text"),
-    (r"#\s*Initialize\s+hash\s+map|#\s*Iterate\s+through\s+the\s+array", "Copilot Pedantic Step-by-Step Comments"),
+    (r"(?:#|//|/\*+|^\s*\*)\s*Initialize\s+hash\s+map|(?:#|//|/\*+|^\s*\*)\s*Iterate\s+through\s+the\s+array", "Copilot Pedantic Step-by-Step Comments"),
 ]
 
 
@@ -221,7 +290,7 @@ def detect_llm_fingerprints(code: str) -> list[str]:
     """Flag signature comments and artifacts left by automated LLM copy-paste."""
     found: list[str] = []
     for pattern, desc in LLM_SIGNATURE_PATTERNS:
-        if re.search(pattern, code, re.IGNORECASE):
+        if re.search(pattern, code, re.IGNORECASE | re.MULTILINE):
             found.append(desc)
     return found
 

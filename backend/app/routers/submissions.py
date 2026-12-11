@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+from app.services.go_runner import build_go, go_limits
 import sys
 import tempfile
 import time
@@ -237,10 +238,11 @@ def _run_subprocess_test(
     timeout_s: float,
     idx: int,
     is_java: bool = False,
+    runtime_limits=None,
 ) -> tuple[TestResult, int]:
     """Execute a single test case command and return TestResult and duration_ms."""
     t0 = time.perf_counter()
-    preexec = (lambda: _set_resource_limits(is_java=is_java)) if sys.platform == "linux" else None
+    preexec = runtime_limits or ((lambda: _set_resource_limits(is_java=is_java)) if sys.platform == "linux" else None)
     try:
         proc = subprocess.run(
             cmd,
@@ -366,15 +368,17 @@ async def execute_in_sandbox(
     # 2. Subprocess Execution (Native isolated runner for Python, Node, C++, Java)
     lang = language.lower().strip()
 
-    # C++ Handler: compile once, run for all test cases
-    if lang in ["cpp", "c++", "cxx"]:
+    if lang in ("go", "golang") and not shutil.which("go"):
+        raise HTTPException(422, "Go toolchain unavailable")
+    # Compile once for the whole suite, including hidden traps.
+    if lang in ["cpp", "c++", "cxx", "go", "golang"]:
         with tempfile.TemporaryDirectory() as td:
-            src_file = os.path.join(td, "solution.cpp")
+            src_file = os.path.join(td, "main.go" if lang in ("go", "golang") else "solution.cpp")
             bin_file = os.path.join(td, "solution")
             with open(src_file, "w", encoding="utf-8") as f:
                 f.write(source_code)
 
-            c_proc = subprocess.run(
+            c_proc = build_go(src_file, bin_file) if lang in ("go", "golang") else subprocess.run(
                 ["g++", "-O2", "-std=c++17", src_file, "-o", bin_file],
                 capture_output=True,
                 timeout=8.0,
@@ -393,10 +397,11 @@ async def execute_in_sandbox(
                     ))
                 return results, 0, 0
 
+            limits = go_limits() if lang in ("go", "golang") else None
             for idx, tc in enumerate(test_cases):
                 inp = tc.get("input", "")
                 exp = tc.get("expected_output", "").strip()
-                tr, dur = _run_subprocess_test([bin_file], inp, exp, timeout_s, idx)
+                tr, dur = _run_subprocess_test([bin_file], inp, exp, timeout_s, idx, runtime_limits=limits)
                 results.append(tr)
                 total_time += dur
             return results, total_time, total_mem
