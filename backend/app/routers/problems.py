@@ -96,6 +96,34 @@ INITIAL_PROBLEMS = [
         "memory_limit_kb": 262144,
         "tags": ["Array", "Divide and Conquer", "Dynamic Programming"],
     },
+    {
+        "problem_id": "prob_min_window",
+        "title": "Minimum Window Beacon",
+        "description": (
+            "Find the shortest contiguous segment of a signal that contains every character of the key, "
+            "including repeated characters. Return the first segment if several have the same length, "
+            "or NONE if no segment works. Matching is case-sensitive.\n\n"
+            "Input format: the signal on the first line and the key on the second line."
+        ),
+        "difficulty": Difficulty.HARD.value,
+        "category": "Sliding Window",
+        "constraints": "1 <= signal.length, key.length <= 10^5. Both strings contain ASCII letters.",
+        "examples": [
+            {"input": "RBACERCBAY\nABC", "output": "BAC", "explanation": "BAC is the first shortest segment containing A, B and C."},
+            {"input": "aefbeacfd\nab", "output": "bea", "explanation": "bea contains a and b and is shorter than aefb."},
+        ],
+        "test_cases": [
+            {"input": "RBACERCBAY\nABC", "expected_output": "BAC", "is_hidden": False},
+            {"input": "aefbeacfd\nab", "expected_output": "bea", "is_hidden": False},
+            {"input": "xyabbcax\naba", "expected_output": "abbca", "is_hidden": True},
+            {"input": "wire\nzz", "expected_output": "NONE", "is_hidden": True},
+            {"input": "abAcB\nAB", "expected_output": "AcB", "is_hidden": True},
+        ],
+        "time_limit_ms": 2000,
+        "memory_limit_kb": 262144,
+        "tags": ["Strings", "Sliding Window", "Frequency Map"],
+        "practice_only": True,
+    },
 ]
 
 

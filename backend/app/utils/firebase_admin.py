@@ -146,3 +146,27 @@ def get_db():
 
     _db = MockFirestoreClient()
     return _db
+
+
+def run_atomic(db, operation):
+    """Read fresh documents and commit the resulting updates as a unit."""
+    def apply(read, save):
+        writes = []
+        result = operation(read, lambda ref, data: writes.append((ref, data)))
+        for ref, data in writes:
+            save(ref, data)
+        return result
+
+    if isinstance(db, MockFirestoreClient):
+        return apply(lambda ref: ref.get(), lambda ref, data: ref.set(data, merge=True))
+
+    from firebase_admin import firestore
+
+    @firestore.transactional
+    def transact(transaction):
+        return apply(
+            lambda ref: ref.get(transaction=transaction),
+            lambda ref, data: transaction.set(ref, data, merge=True),
+        )
+
+    return transact(db.transaction())

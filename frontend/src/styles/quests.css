@@ -1,0 +1,77 @@
+.quests { padding-block:clamp(18px,3vw,42px); display:grid; gap:22px; --gold:#ffcf73; }
+.quests h1,.quests h2,.q-receipt h2 { font:800 1.85rem/1.08 var(--font-display); text-transform:uppercase }
+.quests h1 { font-size:clamp(2.5rem,5.3vw,4.8rem); margin:6px 0 18px }
+.quests p,.q-heading>span,.q-receipt small { font-size:.84rem; color:#c1c8d4 }
+.quests h2,.q-heading,.q-rank,.q-action,.q-action>*,.q-progress,.q-receipt p,.q-heading>span {display:flex;align-items:center;gap:9px}
+.q-hero,.q-daily,.q-medal,.q-receipt {border-radius:13px;border:1px solid #414855;background:#161b24;overflow:hidden}
+.q-hero {display:flex;justify-content:space-between;align-items:center;gap:24px;padding:clamp(18px,3vw,38px);border-color:#926538;background:linear-gradient(100deg,#0b101bf7 6%,#10141c96 50%,#100f1766),url(/fortress-home.webp) center 46%/cover}
+.q-rank {gap:18px}
+.q-rank>div:last-child {flex:1;max-width:355px}
+.quests small,.q-heading>span,.q-progress,.q-action strong {font:600 .77rem var(--font-mono);letter-spacing:.02em}
+.quests h2 small {margin-left:auto;color:var(--gold)}
+.q-level,.q-emblem {display:grid;place-content:center;justify-items:center;position:relative;isolation:isolate}
+.q-level {width:76px;height:86px;clip-path:polygon(50% 0,98% 21%,93% 73%,50% 100%,7% 73%,2% 21%);background:linear-gradient(130deg,#ffdf89,#9a5212 45%,#fff5c0 65%,#ce761a);font:800 2.25rem/.94 var(--font-display);color:#fff2cd;padding-bottom:8px}
+.q-level:before,.q-emblem:before {content:"";position:absolute;inset:4px;clip-path:inherit;background:linear-gradient(130deg,#814819,#422719 50%,#291911 51%,#a75b20);z-index:-1}
+.q-level svg,.q-heading h2 svg,.q-action strong {color:#ffcc69}
+.quests progress,.q-receipt progress {width:100%;height:8px;appearance:none;border:0;border-radius:5px;overflow:hidden;background:#080d17;display:block;margin:8px 0}
+.quests progress::-webkit-progress-bar,.q-receipt progress::-webkit-progress-bar {background:#080d17}
+.quests progress::-webkit-progress-value,.q-receipt progress::-webkit-progress-value {background:linear-gradient(90deg,#fa7217,#ffdb77)}
+.quests progress::-moz-progress-bar,.q-receipt progress::-moz-progress-bar {background:#ffad45}
+.q-hero aside {padding:20px;min-width:min(100%,340px);background:#0c111be8;border:1px solid #846442;border-radius:10px}
+.q-hero aside svg {color:#ff8a33}
+.q-week {display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:16px 0}
+.q-week div {display:grid;gap:7px;text-align:center;color:#acb5c5;font:600 .69rem var(--font-mono)}
+.q-week span {display:grid;place-items:center;background:#1b212c;border:1px solid #3a4251;height:34px;border-radius:5px}
+.q-week div:last-child span {border-color:#ffa645;color:#ffd488}
+.q-week [data-lit=true] span {background:#67330d;box-shadow:inset 0 0 12px #ff8b164d}
+.q-heading {flex-wrap:wrap;gap:12px;padding-bottom:14px}
+.q-daily .q-heading {padding:16px 22px;background:#1c222e}
+.q-heading button {margin-left:auto;gap:9px}
+.q-mission,.q-medal {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:17px;padding:16px 22px;border-top:1px solid #323b49}
+.q-emblem {width:49px;height:54px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:linear-gradient(140deg,#a8b3c4,#455060);color:#d3dce9}
+.q-emblem:before {inset:2px;background:linear-gradient(140deg,#344052,#141b27)}
+.q-copy h3 {font-weight:700;font-size:1.05rem}
+.q-progress {max-width:320px;color:#bdc6d6;margin-top:4px}
+.q-progress progress {height:5px}
+.q-action {gap:26px;justify-content:space-between;font-size:.83rem}
+.q-action>* {gap:5px}
+.q-action>:last-child {width:100px;justify-content:center}
+.q-action a {color:#ffbb76;border-radius:6px;border:1px solid #68503b;min-height:36px}
+.q-action a:hover {background:#37291c}
+.q-action span {color:#87e8b4}
+.q-action button {min-height:36px;font-size:.82rem}
+.q-grid {display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.q-medal {grid-template-columns:auto 1fr;padding:20px;background:linear-gradient(115deg,#202735,#141923);border:1px solid #394352}
+.q-medal .q-action {grid-column:1/-1;border-top:1px solid #ffffff18;padding-top:12px;min-height:49px}
+.q-medal .q-emblem {width:64px;height:70px}
+.quests [data-state=ready] {background:linear-gradient(110deg,#443021,#1d2028 65%);border-color:#966233}
+.quests [data-state=ready] .q-emblem,.quests [data-state=claimed] .q-emblem {background:#ffc764;color:#ffdc89}
+.quests [data-state=ready] .q-emblem:before,.quests [data-state=claimed] .q-emblem:before {background:linear-gradient(130deg,#9b5d1a,#3a2213 60%,#865124)}
+.q-receipt {margin:auto;text-align:center;color:#fff4d8;width:min(390px,92vw);padding:32px;border-color:#dc9c46;background:radial-gradient(ellipse at top,#62411e,#181c24 58%);box-shadow:0 0 90px #ff9a1926}
+.q-receipt::backdrop {background:#030713cd;backdrop-filter:blur(5px)}
+.q-rays {display:grid;place-items:center;position:relative;height:126px}
+.q-rays:before {content:"";position:absolute;width:280px;height:260px;background:repeating-conic-gradient(#ffbf4938 0deg 9deg,transparent 10deg 22deg);mask-image:radial-gradient(black,transparent 68%)}
+.q-receipt strong {display:block;color:#ffd064;font:800 3.6rem/1.3 var(--font-display)}
+.q-receipt p {justify-content:center;color:#f0d5ac;font-size:.9rem}
+.q-receipt progress {margin-top:22px}
+.q-receipt button {width:100%;margin-top:20px;gap:10px}
+@media(prefers-reduced-motion:no-preference){
+.q-receipt[open] {animation:reward-in .36s ease-out}
+.q-receipt strong {animation:reward-in .46s .12s backwards}
+.q-rays:before {animation:reward-rays 26s linear infinite}
+@keyframes reward-in {from{opacity:0;transform:scale(.7) translateY(22px)}70%{transform:scale(1.04)}}
+@keyframes reward-rays {to{transform:rotate(360deg)}}
+}
+@media(max-width:1000px){.q-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:780px){
+.q-hero{display:grid;grid-template-columns:1fr}
+.q-mission{grid-template-columns:auto 1fr;padding:16px;gap:12px}
+.q-mission .q-action{grid-column:1/-1}
+.q-grid{grid-template-columns:1fr}
+.q-heading button{width:100%}
+.q-hero aside{padding:13px}
+.q-hero h2{font-size:1.48rem}
+.q-week{gap:3px}
+.q-week div{font-size:.6rem}
+.q-rank{gap:10px}
+}

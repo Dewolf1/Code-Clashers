@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Editor from "@monaco-editor/react";
 import StarRating from "./StarRating";
-import AttackCelebrationModal from "./AttackCelebrationModal";
+import PracticeResults from "./PracticeResults";
 import { api } from "@/lib/api";
 import { sounds } from "@/lib/sounds";
 
@@ -169,6 +169,14 @@ function getStarterCode(problemId, lang) {
   return GENERIC_STARTERS[lang] || GENERIC_STARTERS.python;
 }
 
+function readDraft(key, field) {
+  try {
+    return key ? localStorage.getItem(`${key}:${field}`) : null;
+  } catch {
+    return null;
+  }
+}
+
 const LANG_LABELS = {
   python: "Python 3",
   javascript: "JavaScript (Node.js)",
@@ -193,12 +201,12 @@ function RadarLoader({ label = "Compiling & executing solution..." }) {
   );
 }
 
-function StatusBar({ language, code, isSubmitting }) {
+function StatusBar({ language, code, isSubmitting, notice }) {
   const lines = code ? code.split("\n").length : 0;
   const chars = code ? code.length : 0;
 
   return (
-    <div className="flex items-center justify-between px-3 py-1.5 bg-[var(--color-paper-2)] border-t border-[var(--color-rule)] text-[10px] font-mono text-[var(--color-muted)]">
+    <div className="flex items-center justify-between flex-wrap gap-2 px-3 py-1.5 bg-[var(--color-paper-2)] border-t border-[var(--color-rule)] text-[10px] font-mono text-[var(--color-muted)]">
       <div className="flex items-center gap-4">
         <span>{LANG_LABELS[language] || language}</span>
         <span>{lines} lines</span>
@@ -208,9 +216,9 @@ function StatusBar({ language, code, isSubmitting }) {
         {isSubmitting ? (
           <span className="text-[var(--color-accent)] font-bold animate-pulse">Compiling...</span>
         ) : (
-          <span className="text-[var(--color-ok)]">● Ready</span>
+          <span>{notice || "● Ready"}</span>
         )}
-        <span className="hidden sm:inline text-[var(--color-muted)]">⌘ + Enter to execute</span>
+        <span className="hidden sm:inline text-[var(--color-muted)]">Ctrl / ⌘ + Enter to submit</span>
       </div>
     </div>
   );
@@ -423,17 +431,34 @@ export default function CodeEditor({
   onSubmit = null,
   isSubmitting = false,
   submissionResult = null,
+  submissionError = "",
+  attackDisabled = false,
+  draftKey = null,
+  onDraftChange = null,
 }) {
   const problemId = problem?.problem_id;
-  const [language, setLanguage] = useState("python");
-  const [code, setCode] = useState(() => getStarterCode(problemId, "python"));
-  const [activeTab, setActiveTab] = useState("testcases"); // "testcases" | "results" | "custom"
-  const [selectedCaseIdx, setSelectedCaseIdx] = useState(0);
-  const [showCelebration, setShowCelebration] = useState(false);
+  const [language, setLanguage] = useState(() => {
+    const draftLanguage = readDraft(draftKey, "language");
+    return Object.hasOwn(LANG_LABELS, draftLanguage) ? draftLanguage : "python";
+  });
+  const [code, setCode] = useState(() => readDraft(draftKey, language) ?? getStarterCode(problemId, language));
+  const [notice, setNotice] = useState(() => readDraft(draftKey, language) != null ? "Draft restored" : "");
+  const consoleRef = useRef(null);
+  function revealOutput() {
+    if (!warId) requestAnimationFrame(() => consoleRef.current?.scrollIntoView({ block: "nearest" }));
+  }
+  const resultKey = submissionResult?.submission_id || null;
+  const [view, setView] = useState({ tab: "testcases", key: null });
+  const activeTab = isSubmitting ? "results" : view.key === resultKey ? view.tab : resultKey ? "results" : view.tab;
+  const setActiveTab = (tab) => setView({ tab, key: resultKey });
+  const [caseSelection, setCaseSelection] = useState({ index: 0, key: null });
+  const selectedCaseIdx = caseSelection.key === resultKey ? caseSelection.index : 0;
+  const setSelectedCaseIdx = (index) => setCaseSelection({ index, key: resultKey });
   const editorRef = useRef(null);
+  const submitRef = useRef(null);
 
   // Custom Input Sandbox State
-  const [customInput, setCustomInput] = useState(() => (problem?.examples?.[0]?.input || "2,7,11,15\n9"));
+  const [customInput, setCustomInput] = useState(() => (problem?.examples?.[0]?.input ?? ""));
   const [customRunResult, setCustomRunResult] = useState(null);
   const [isRunningCustom, setIsRunningCustom] = useState(false);
 
@@ -442,7 +467,7 @@ export default function CodeEditor({
   const [profileResult, setProfileResult] = useState(null);
 
   // Keystroke dynamics tracking for AI anti-cheat telemetry
-  const typingStartRef = useRef(Date.now());
+  const typingStartRef = useRef(0);
   const pasteCountRef = useRef(0);
   const pasteCharsRef = useRef(0);
 
@@ -451,16 +476,6 @@ export default function CodeEditor({
     pasteCountRef.current = 0;
     pasteCharsRef.current = 0;
   }, [problemId]);
-
-  // Update starter code if problemId changes
-  useEffect(() => {
-    if (problemId) {
-      setCode(getStarterCode(problemId, language));
-      if (problem?.examples?.[0]?.input) {
-        setCustomInput(problem.examples[0].input);
-      }
-    }
-  }, [problemId, language]);
 
   // Global paste event listener for telemetry
   useEffect(() => {
@@ -477,39 +492,49 @@ export default function CodeEditor({
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        if (e.defaultPrevented || editorRef.current?.hasTextFocus()) return;
         e.preventDefault();
-        handleSubmitCode();
+        submitRef.current?.();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [code, language, isSubmitting]);
+  }, []);
 
-  // Audio & modal trigger when results arrive
   useEffect(() => {
-    if (submissionResult) {
-      setActiveTab("results");
-      setSelectedCaseIdx(0);
-      if (submissionResult.status === "accepted") {
-        sounds.playSuccess();
-        if (submissionResult.stars_earned && submissionResult.stars_earned > 0) {
-          setShowCelebration(true);
-        }
-      } else {
-        sounds.playFail();
-      }
-    }
-  }, [submissionResult]);
+    if (!warId || !submissionResult) return;
+    if (submissionResult.status === "accepted") sounds.playSuccess();
+    else sounds.playFail();
+  }, [submissionResult, warId]);
 
   const handleLanguageChange = (newLang) => {
     sounds.playClick();
     setLanguage(newLang);
-    setCode(getStarterCode(problemId, newLang));
+    setNotice(readDraft(draftKey, newLang) != null ? "Draft restored" : "");
+    setCode(readDraft(draftKey, newLang) ?? getStarterCode(problemId, newLang));
+    try {
+      if (draftKey) localStorage.setItem(`${draftKey}:language`, newLang);
+    } catch {
+      // The editor can still switch languages without local storage.
+    }
+  };
+
+  const updateCode = (value) => {
+    setCode(value);
+    try {
+      if (draftKey) {
+        localStorage.setItem(`${draftKey}:${language}`, value);
+        setNotice("Saved on this device");
+        onDraftChange?.();
+      }
+    } catch {
+      setNotice("Draft storage unavailable");
+    }
   };
 
   const handleResetCode = () => {
     sounds.playClick();
-    setCode(getStarterCode(problemId, language));
+    updateCode(getStarterCode(problemId, language));
   };
 
   const handleInjectFastIO = () => {
@@ -522,13 +547,13 @@ export default function CodeEditor({
     };
     const snippet = snippets[language] || snippets.python;
     if (!code.includes(snippet.trim())) {
-      setCode(snippet + code);
+      updateCode(snippet + code);
     }
   };
 
 
   const handleSubmitCode = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isRunningCustom || attackDisabled) return;
     sounds.playAttack();
     const telemetry = {
       paste_count: pasteCountRef.current,
@@ -536,10 +561,16 @@ export default function CodeEditor({
       total_typing_ms: Math.max(1000, Date.now() - typingStartRef.current),
       total_chars: code.length,
     };
+    if (!warId) setActiveTab("results");
+    revealOutput();
     if (onSubmit) onSubmit({ code, language, warId, telemetry });
   };
 
-  const handleRunCustomSandbox = async () => {
+  useEffect(() => {
+    submitRef.current = handleSubmitCode;
+  });
+
+  const handleRunCustomSandbox = async (sample) => {
     setIsRunningCustom(true);
     setCustomRunResult(null);
     sounds.playClick();
@@ -548,11 +579,12 @@ export default function CodeEditor({
       const res = await api.customRun({
         source_code: code,
         language,
-        custom_input: customInput,
+        custom_input: sample?.input ?? customInput,
         time_limit_ms: problem?.time_limit_ms || 2000,
       });
-      setCustomRunResult(res);
-      if (res.status === "success" && !res.error) {
+      const samplePassed = sample && res.status === "success" && res.output.trim() === sample.output.trim();
+      setCustomRunResult(sample ? { ...res, samplePassed, sampleExpected: sample.output } : res);
+      if (res.status === "success" && !res.error && (!sample || samplePassed)) {
         sounds.playSuccess();
       } else {
         sounds.playFail();
@@ -630,7 +662,7 @@ export default function CodeEditor({
     monaco.editor.setTheme("arena-dark");
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-      handleSubmitCode();
+      submitRef.current?.();
     });
   };
 
@@ -647,12 +679,14 @@ export default function CodeEditor({
   const integrity = submissionResult?.integrity;
 
   return (
-    <div className="flex flex-col space-y-3">
+    <div className={warId ? "flex flex-col space-y-3" : "practice-code-editor flex flex-col space-y-3"}>
       {/* ── Editor Controls Bar ── */}
       <div className="surface-panel p-2.5 flex flex-wrap items-center justify-between gap-3 border border-[var(--color-rule-2)] rounded-lg">
         <div className="flex items-center gap-2">
           <select
             id="lang-select"
+            aria-label="Language"
+            disabled={isSubmitting || isRunningCustom}
             value={language}
             onChange={(e) => handleLanguageChange(e.target.value)}
             className="bg-[var(--color-paper-3)] border border-[var(--color-rule-2)] rounded px-3 py-1.5 text-xs font-mono font-bold text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-focus)] cursor-pointer"
@@ -665,6 +699,7 @@ export default function CodeEditor({
           <button
             type="button"
             onClick={handleResetCode}
+            disabled={isSubmitting}
             title="Reset to challenge starter template"
             className="px-2.5 py-1.5 rounded text-xs font-mono text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-paper-3)] transition-colors border border-transparent hover:border-[var(--color-rule)]"
           >
@@ -674,6 +709,7 @@ export default function CodeEditor({
           <button
             type="button"
             onClick={handleInjectFastIO}
+            disabled={isSubmitting}
             title="Inject competitive programming fast I/O boilerplate"
             className="px-2.5 py-1.5 rounded text-xs font-mono text-[var(--color-accent)] hover:bg-[var(--color-paper-3)] transition-colors border border-[var(--color-accent-soft)] hover:border-[var(--color-accent)] font-bold flex items-center gap-1"
           >
@@ -681,16 +717,25 @@ export default function CodeEditor({
           </button>
         </div>
 
+        <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary !min-h-[38px]" disabled={isRunningCustom || isSubmitting || !problem?.examples?.length}
+          onClick={() => {
+            const sample = problem.examples[selectedCaseIdx] || problem.examples[0];
+            setCustomInput(sample.input);
+            setActiveTab("custom");
+            revealOutput();
+            handleRunCustomSandbox(sample);
+          }}>Run sample</button>
         <button
           type="button"
-          disabled={isSubmitting}
+          disabled={isSubmitting || isRunningCustom || attackDisabled}
           onClick={handleSubmitCode}
           className="btn-primary !min-h-[38px] !px-6 text-xs font-mono font-bold uppercase tracking-wider"
         >
           {isSubmitting ? (
             <span className="flex items-center gap-2">
               <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-              Compiling...
+              Judging…
             </span>
           ) : warId ? (
             <span className="flex items-center gap-2">
@@ -704,10 +749,11 @@ export default function CodeEditor({
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <polygon points="5 3 19 12 5 21 5 3"/>
               </svg>
-              Run & Verify
+              Submit solution
             </span>
           )}
         </button>
+        </div>
       </div>
 
       {/* ── Monaco Editor Container ── */}
@@ -720,10 +766,14 @@ export default function CodeEditor({
             height="100%"
             language={language === "cpp" ? "cpp" : language}
             value={code}
-            onChange={(val) => setCode(val || "")}
+            onChange={(val) => updateCode(val || "")}
             onMount={handleEditorMount}
             theme="arena-dark"
+            loading={<textarea className="practice-editor-fallback" aria-label="Solution code"
+              spellCheck={false} value={code} onChange={(event) => updateCode(event.target.value)} />}
             options={{
+              ariaLabel: "Solution code",
+              readOnly: isSubmitting,
               fontSize: 14,
               fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, monospace",
               fontLigatures: true,
@@ -741,14 +791,15 @@ export default function CodeEditor({
             }}
           />
         </div>
-        <StatusBar language={language} code={code} isSubmitting={isSubmitting} />
+        <StatusBar notice={notice} language={language} code={code} isSubmitting={isSubmitting} />
       </div>
 
       {/* ── Output Console / Test Cases Panel ── */}
-      <div className="surface-panel p-4 space-y-4 border border-[var(--color-rule-2)] rounded-lg">
+      <div ref={consoleRef} className="surface-panel p-4 space-y-4 border border-[var(--color-rule-2)] rounded-lg">
+        {submissionError && <p className="battle-notice" role="alert">Submission failed. {submissionError}</p>}
         {/* Tab Headers */}
         <div className="flex items-center justify-between border-b border-[var(--color-rule)] pb-2.5">
-          <div className="flex items-center gap-4 text-xs font-semibold uppercase tracking-wider">
+          <div className="flex flex-wrap items-center gap-4 text-xs font-semibold uppercase tracking-wider">
             <button
               type="button"
               onClick={() => { sounds.playClick(); setActiveTab("testcases"); }}
@@ -758,7 +809,7 @@ export default function CodeEditor({
                   : "border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Test Cases ({problem?.examples?.length || 2})
+              {warId ? "Test Cases" : "Samples"} ({problem?.examples?.length ?? 0})
             </button>
             <button
               type="button"
@@ -769,7 +820,7 @@ export default function CodeEditor({
                   : "border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Custom Sandbox 🧪
+              {warId ? "Custom Sandbox" : "Run Output"}
             </button>
             <button
               type="button"
@@ -780,7 +831,7 @@ export default function CodeEditor({
                   : "border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Complexity Profiler 📊
+              Complexity Profiler
             </button>
             <button
               type="button"
@@ -791,8 +842,8 @@ export default function CodeEditor({
                   : "border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               }`}
             >
-              Execution Console
-              {submissionResult && (
+              {warId ? "Execution Console" : "Test Results"}
+              {warId && submissionResult && (
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
                     isAccepted
@@ -816,7 +867,7 @@ export default function CodeEditor({
                 Demo Mode
               </span>
             )}
-            {submissionResult && (
+            {warId && submissionResult && (
               <div className="flex items-center gap-1.5">
                 <StarRating stars={submissionResult.stars_earned || 0} size={18} />
                 <span className="text-xs font-mono text-[var(--color-accent)] font-bold tabular-nums">
@@ -881,12 +932,12 @@ export default function CodeEditor({
           <div className="space-y-3 animate-fade-in">
             <div className="flex items-center justify-between">
               <span className="text-xs font-mono text-[var(--color-muted)]">
-                Provide custom input lines to test code without consuming war attacks:
+                {warId ? "Try input without spending a war attack." : "Run your code against custom input."}
               </span>
               <button
                 type="button"
-                disabled={isRunningCustom}
-                onClick={handleRunCustomSandbox}
+                disabled={isRunningCustom || isSubmitting}
+                onClick={() => handleRunCustomSandbox()}
                 className="btn-secondary !min-h-[32px] !px-4 text-xs font-mono font-bold"
               >
                 {isRunningCustom ? "Running..." : "▶ Run Custom Test"}
@@ -899,6 +950,7 @@ export default function CodeEditor({
               </span>
               <textarea
                 rows={3}
+                aria-label="Custom standard input"
                 value={customInput}
                 onChange={(e) => setCustomInput(e.target.value)}
                 placeholder="Line 1: 2,7,11,15&#10;Line 2: 9"
@@ -911,19 +963,27 @@ export default function CodeEditor({
             ) : customRunResult && (
               <div className="bg-[var(--color-paper-3)] rounded border border-[var(--color-rule)] p-3 space-y-2">
                 <div className="flex items-center justify-between text-xs font-mono border-b border-[var(--color-rule)] pb-1.5">
-                  <span className={customRunResult.status === "success" && !customRunResult.error ? "text-[var(--color-ok)] font-bold" : "text-[var(--color-bad)] font-bold"}>
-                    {customRunResult.status === "success" && !customRunResult.error ? "✓ Execution Completed" : "✗ Execution Error"}
+                  <span className={customRunResult.status === "success" && !customRunResult.error && customRunResult.samplePassed !== false ? "text-[var(--color-ok)] font-bold" : "text-[var(--color-bad)] font-bold"}>
+                    {customRunResult.status === "success" && !customRunResult.error
+                      ? typeof customRunResult.samplePassed === "boolean"
+                        ? customRunResult.samplePassed ? "Sample passed" : "Sample output differs"
+                        : "Execution completed"
+                      : "Execution error"}
                   </span>
                   <span className="text-[10px] text-[var(--color-muted)]">{customRunResult.duration_ms} ms</span>
                 </div>
 
-                {customRunResult.output && (
+                {customRunResult.sampleExpected !== undefined && <div>
+                  <span className="text-xs text-[var(--color-muted)]">Expected output</span>
+                  <pre className="text-xs font-mono p-2 rounded bg-[var(--color-paper)] whitespace-pre-wrap break-words">{customRunResult.sampleExpected || "(empty)"}</pre>
+                </div>}
+                {(customRunResult.output || customRunResult.status === "success") && (
                   <div>
                     <span className="text-[10px] font-mono uppercase text-[var(--color-ok)] font-bold block mb-1">
-                      Standard Output:
+                      Your output
                     </span>
                     <pre className="text-xs font-mono p-2.5 bg-[var(--color-paper)] rounded border border-[var(--color-rule)] text-[var(--color-ok)] whitespace-pre-wrap">
-                      {customRunResult.output}
+                      {customRunResult.output || "(empty)"}
                     </pre>
                   </div>
                 )}
@@ -1045,7 +1105,8 @@ export default function CodeEditor({
         )}
 
         {/* Tab 4: Execution Results with AI Anti-Cheat Audit */}
-        {activeTab === "results" && (
+        {activeTab === "results" && !warId && <PracticeResults key={resultKey} result={submissionResult} running={isSubmitting} />}
+        {activeTab === "results" && warId && (
           <div>
             {isSubmitting ? (
               <RadarLoader />
@@ -1055,7 +1116,7 @@ export default function CodeEditor({
                   <polygon points="5 3 19 12 5 21 5 3"/>
                 </svg>
                 <p className="text-sm font-mono text-[var(--color-muted)]">
-                  Press <strong className="text-[var(--color-ink)]">Run & Verify</strong> or <strong className="text-[var(--color-ink)]">⌘ + Enter</strong> to test code against battlefield test cases.
+                  Press <strong className="text-[var(--color-ink)]">Launch Attack</strong> or <strong className="text-[var(--color-ink)]">⌘ + Enter</strong> to test code against battlefield test cases.
                 </p>
               </div>
             ) : (
@@ -1240,15 +1301,6 @@ export default function CodeEditor({
         )}
       </div>
 
-      {/* Victory Celebration Modal */}
-      <AttackCelebrationModal
-        isOpen={showCelebration}
-        stars={submissionResult?.stars_earned || 0}
-        destruction={submissionResult?.destruction_pct || 100}
-        timeMs={submissionResult?.total_time_ms || 45}
-        warId={warId}
-        onClose={() => setShowCelebration(false)}
-      />
     </div>
   );
 }

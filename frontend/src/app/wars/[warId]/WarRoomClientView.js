@@ -1,269 +1,247 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
-import WarMap from "@/components/WarMap";
-import BattleTimer from "@/components/BattleTimer";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Castle, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
 import { api } from "@/lib/api";
-import { sounds } from "@/lib/sounds";
-import WarChatHUD from "@/components/WarChatHUD";
 import { useUser } from "@/context/UserContext";
+import { attacksLeft, attackingBase, baseKey, battleSide, bestAttack } from "@/lib/battle";
+import BattleTimer from "@/components/BattleTimer";
+import StarRating from "@/components/StarRating";
+import BattleTerritory from "@/components/BattleTerritory";
+import WarChatHUD from "@/components/WarChatHUD";
+import { BattleFeed, BattleSpells, WarResults } from "@/components/BattleDay";
+import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
+import "@/styles/preparation.css";
+import "@/styles/battle-day.css";
 
-const DEMO_WAR = {
-  war_id: "demo_war",
-  clan_a_id: "clan_alpha",
-  clan_b_id: "clan_omega",
-  clan_a_name: "ByteKnights",
-  clan_b_name: "Algorithmic Titans",
-  status: "battle",
-  war_size: 5,
-  preparation_start: new Date(Date.now() - 3600000).toISOString(),
-  preparation_end: new Date(Date.now() - 1800000).toISOString(),
-  battle_start: new Date(Date.now() - 1800000).toISOString(),
-  battle_end: new Date(Date.now() + 3600000).toISOString(),
-  clan_a_stars: 11,
-  clan_b_stars: 9,
-  clan_a_destruction: 88.5,
-  clan_b_destruction: 74.2,
-  problems: [
-    { problem_id: "prob_two_sum",        title: "Two Sum Arena",          difficulty: "easy",   max_stars: 3, assigned_to_clan: "clan_alpha", slot_position: 1, stars_earned: 3 },
-    { problem_id: "prob_valid_palindrome",title: "Palindrome Fortress",   difficulty: "easy",   max_stars: 3, assigned_to_clan: "clan_alpha", slot_position: 2, stars_earned: 2 },
-    { problem_id: "prob_longest_substring",title: "Unbroken Sequence Tower",difficulty: "medium",max_stars: 3, assigned_to_clan: "clan_alpha", slot_position: 3, stars_earned: 2 },
-    { problem_id: "prob_max_subarray",   title: "Clan Siege: Max Power",  difficulty: "medium", max_stars: 3, assigned_to_clan: "clan_alpha", slot_position: 4, stars_earned: 1 },
-    { problem_id: "prob_two_sum",        title: "Hardened Vault",          difficulty: "hard",   max_stars: 3, assigned_to_clan: "clan_alpha", slot_position: 5, stars_earned: 1 },
-    { problem_id: "prob_two_sum",        title: "Two Sum Outpost",         difficulty: "easy",   max_stars: 3, assigned_to_clan: "clan_omega", slot_position: 1, stars_earned: 3 },
-    { problem_id: "prob_valid_palindrome",title: "Citadel of Strings",    difficulty: "easy",   max_stars: 3, assigned_to_clan: "clan_omega", slot_position: 2, stars_earned: 3 },
-    { problem_id: "prob_longest_substring",title: "Dynamic Stronghold",   difficulty: "medium", max_stars: 3, assigned_to_clan: "clan_omega", slot_position: 3, stars_earned: 3 },
-    { problem_id: "prob_max_subarray",   title: "Subarray Redoubt",        difficulty: "medium", max_stars: 3, assigned_to_clan: "clan_omega", slot_position: 4, stars_earned: 2 },
-    { problem_id: "prob_two_sum",        title: "Apex Bastion",            difficulty: "hard",   max_stars: 3, assigned_to_clan: "clan_omega", slot_position: 5, stars_earned: 0 },
-  ],
-};
-
-/* ── Score display ── */
-function ScoreBlock({ clanName, stars, destruction, maxStars, isLeading }) {
-  return (
-    <div className={`flex flex-col items-center gap-1 px-6 ${isLeading ? "text-[var(--color-accent)]" : "text-[var(--color-ink)]"}`}>
-      <span className="text-xs font-mono text-[var(--color-muted)] uppercase font-bold tracking-wide truncate max-w-[140px]">
-        {clanName}
-      </span>
-      <span className="text-5xl font-display font-extrabold tabular-nums leading-none">
-        {stars}
-      </span>
-      <div className="flex items-center gap-1 text-xs font-mono text-[var(--color-muted)]">
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-        </svg>
-        <span>{stars} / {maxStars} stars</span>
-      </div>
-      <span className="text-xs font-mono text-[var(--color-muted)]">{destruction.toFixed(1)}% destruction</span>
-      {isLeading && (
-        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent)] mt-1 uppercase">
-          Leading
-        </span>
-      )}
-    </div>
-  );
-}
-
-function ScoreBanner({ war }) {
-  const maxStars = (war.war_size || 5) * 3;
-  const aLeading = war.clan_a_stars > war.clan_b_stars;
-  const bLeading = war.clan_b_stars > war.clan_a_stars;
-  const tied     = war.clan_a_stars === war.clan_b_stars;
-
-  const aBarW = Math.min(100, (war.clan_a_stars / maxStars) * 100);
-  const bBarW = Math.min(100, (war.clan_b_stars / maxStars) * 100);
-
-  return (
-    <div className="surface-panel border-t-2 border-t-[var(--color-accent)] overflow-hidden">
-      {/* Status bar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-[var(--color-paper-3)] border-b border-[var(--color-rule)]">
-        <span className="text-xs font-mono font-bold text-[var(--color-muted)] uppercase tracking-wider">
-          {war.status === "battle" ? "Battle Day — Live" : war.status === "preparation" ? "Preparation Day" : "War Ended"}
-        </span>
-        <div className="flex items-center gap-2">
-          {war.status === "battle" && (
-            <span className="flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--color-ok)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ok)] animate-ping" />
-              LIVE
-            </span>
-          )}
-          <span className="text-xs font-mono text-[var(--color-muted)] font-bold">
-            {war.war_size}v{war.war_size}
-          </span>
-        </div>
-      </div>
-
-      {/* Score grid */}
-      <div className="grid grid-cols-3 items-center gap-4 p-6">
-        <ScoreBlock
-          clanName={war.clan_a_name}
-          stars={war.clan_a_stars}
-          destruction={war.clan_a_destruction}
-          maxStars={maxStars}
-          isLeading={aLeading}
-        />
-
-        {/* VS Divider */}
-        <div className="flex flex-col items-center gap-2">
-          <span className="text-xl font-display text-[var(--color-muted)]">VS</span>
-          {tied && (
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[var(--color-warn-soft)] text-[var(--color-warn)] border border-[var(--color-warn)] uppercase">
-              Tied
-            </span>
-          )}
-          {war.battle_end && war.status === "battle" && (
-            <BattleTimer endTime={war.battle_end} />
-          )}
-        </div>
-
-        <ScoreBlock
-          clanName={war.clan_b_name}
-          stars={war.clan_b_stars}
-          destruction={war.clan_b_destruction}
-          maxStars={maxStars}
-          isLeading={bLeading}
-        />
-      </div>
-
-      {/* Dual progress bars */}
-      <div className="px-6 pb-4 space-y-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-mono text-[var(--color-muted)] w-24 truncate">{war.clan_a_name}</span>
-          <div className="flex-1 progress-bar">
-            <div className="progress-bar__fill" style={{ width: `${aBarW}%`, background: aLeading ? "var(--color-accent)" : "var(--color-ok)" }} />
-          </div>
-          <span className="text-[10px] font-mono font-bold text-[var(--color-ink)] w-8 text-right tabular-nums">{war.clan_a_stars}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-mono text-[var(--color-muted)] w-24 truncate">{war.clan_b_name}</span>
-          <div className="flex-1 progress-bar">
-            <div className="progress-bar__fill" style={{ width: `${bBarW}%`, background: bLeading ? "var(--color-accent)" : "var(--color-cool)" }} />
-          </div>
-          <span className="text-[10px] font-mono font-bold text-[var(--color-ink)] w-8 text-right tabular-nums">{war.clan_b_stars}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── Attacks remaining widget ── */
-function AttacksRemaining({ used = 0, total = 2 }) {
-  const remaining = total - used;
-  return (
-    <div className="surface-panel px-4 py-3 flex items-center gap-4">
-      <div>
-        <span className="text-xs font-mono text-[var(--color-muted)] uppercase font-bold block">Your Attacks</span>
-        <span className="text-sm font-display text-[var(--color-ink)]">{remaining} remaining</span>
-      </div>
-      <div className="flex items-center gap-1.5">
-        {Array.from({ length: total }).map((_, i) => (
-          <div
-            key={i}
-            className={`w-5 h-5 rounded flex items-center justify-center ${
-              i < used
-                ? "bg-[var(--color-paper-3)] border border-[var(--color-rule)]"
-                : "bg-[var(--color-accent)] border border-[var(--color-accent)]"
-            }`}
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-            </svg>
-          </div>
-        ))}
-      </div>
-      <div className="flex-1">
-        <div className="progress-bar">
-          <div className="progress-bar__fill" style={{ width: `${((total - used) / total) * 100}%` }} />
-        </div>
-      </div>
-    </div>
-  );
-}
+const PHASE = { battle: "Battle Day", preparation: "Preparation Day", ended: "War complete", searching: "Searching" };
 
 export default function WarRoomClientView({ warId }) {
+  const params = useSearchParams();
+  const { refreshUser } = useUser();
   const [war, setWar] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [selection, setSelection] = useState(null);
+  const [sawPreparation, setSawPreparation] = useState(false);
+  const [roster, setRoster] = useState([]);
+  const [streamOnline, setStreamOnline] = useState(false);
+  const [trainingReset, setTrainingReset] = useState(false);
+  const [trainingError, setTrainingError] = useState("");
+  const demo = warId === "demo_war";
 
-  const fetchWar = useCallback(async () => {
-    if (warId === "demo_war") {
-      setWar(DEMO_WAR);
-      setLoading(false);
-      return;
+  useEffect(() => {
+    let active = true;
+    let timer;
+    async function sync() {
+      try {
+        const nextWar = await api.getWar(warId);
+        if (active) {
+          setWar(nextWar);
+          if (nextWar.status === "preparation") setSawPreparation(true);
+          setError("");
+        }
+      } catch (err) {
+        if (active) setError(err.message || "Unable to reach the war server.");
+      } finally {
+        if (active) timer = setTimeout(sync, 5000);
+      }
     }
-    try {
-      const data = await api.getWar(warId);
-      setWar(data);
-    } catch {
-      setWar({ ...DEMO_WAR, war_id: warId });
-    } finally {
-      setLoading(false);
-    }
+    sync();
+    return () => { active = false; clearTimeout(timer); };
+  }, [warId, revision]);
+
+  useEffect(() => {
+    let active = true;
+    api.getMe().then((profile) => { if (active) setUser(profile); }).catch(() => {
+      if (active) setUser(null);
+    });
+    return () => { active = false; };
   }, [warId]);
 
-  useEffect(() => {
-    fetchWar();
-  }, [fetchWar]);
+  const preparing = war?.status === "preparation";
+  const battling = war?.status === "battle";
+  const ended = war?.status === "ended";
+  const hasRating = Boolean(ended && war.contributions?.some((row) => row.uid === user?.uid && row.rating));
+  const deadline = preparing ? war.preparation_end : battling ? war.battle_end : null;
 
-  // Poll every 10 seconds during battle day
   useEffect(() => {
-    if (!war || war.status !== "battle" || warId === "demo_war") return;
-    const interval = setInterval(fetchWar, 10000);
-    return () => clearInterval(interval);
-  }, [war, warId, fetchWar]);
+    if (!battling) return;
+    const stream = api.warEvents(warId);
+    let refresh;
+    const queueRefresh = () => {
+      clearTimeout(refresh);
+      refresh = setTimeout(() => setRevision((value) => value + 1), 100);
+    };
+    stream.onopen = () => {
+      setStreamOnline(true);
+      queueRefresh();
+    };
+    stream.onerror = () => setStreamOnline(false);
+    stream.onmessage = ({ data }) => {
+      try {
+        const { type } = JSON.parse(data);
+        if (["attack_result", "spell_cast", "phase_changed", "demo_reset"].includes(type)) queueRefresh();
+      } catch {
+        // The next snapshot also recovers from malformed event frames.
+      }
+    };
+    return () => { stream.close(); clearTimeout(refresh); };
+  }, [battling, warId]);
+  useEffect(() => {
+    if (!deadline) return;
+    const delay = Date.parse(deadline) - Date.now();
+    if (delay <= 0) return;
+    const timer = setTimeout(() => setRevision((value) => value + 1), delay + 100);
+    return () => clearTimeout(timer);
+  }, [deadline]);
 
-  if (loading) {
-    return (
-      <div className="arena-container py-20">
-        <div className="flex flex-col items-center gap-4">
-          <div className="relative w-16 h-16">
-            <div className="absolute inset-0 rounded-full border-2 border-[var(--color-rule-2)]" />
-            <div className="absolute inset-1 rounded-full border-2 border-t-[var(--color-accent)] border-r-[var(--color-accent)] border-b-transparent border-l-transparent animate-radar" />
-          </div>
-          <p className="text-sm font-mono text-[var(--color-muted)]">Synchronizing battlefield telemetry...</p>
-        </div>
-      </div>
-    );
+  useEffect(() => {
+    if (!preparing || !user?.clan_id) return;
+    let active = true;
+    api.getWarLobby().then((lobby) => {
+      if (active) setRoster(lobby.war?.war_id === warId ? lobby.roster : []);
+    }).catch(() => { if (active) setRoster([]); });
+    return () => { active = false; };
+  }, [preparing, user?.clan_id, warId, revision]);
+
+  useEffect(() => {
+    if (hasRating) refreshUser();
+  }, [hasRating, refreshUser]);
+
+  if (!war) {
+    return <div className="arena-container battle-page"><p role="status">{error || "Loading battlefield…"}</p>
+      {error && <button className="btn-secondary" onClick={() => setRevision((value) => value + 1)}>Retry</button>}
+    </div>;
+  }
+
+  const side = battleSide(war, user);
+  const remaining = attacksLeft(war, user?.uid);
+  const enemy = side === "a" ? "b" : "a";
+  const alliedBases = side ? war.problems.filter((base) => base.assigned_to_clan === war[`clan_${side}_id`]) : [];
+  const enemyBases = side ? war.problems.filter((base) => base.assigned_to_clan === war[`clan_${enemy}_id`]) : [];
+  const armed = alliedBases.filter((base) => base.defense_traps.length > 0).length;
+  const assigned = enemyBases.filter((base) => base.tag);
+  const preferredEnemy = enemyBases.find((base) => base.assigned_warrior_uid && base.assigned_warrior_uid === user?.uid)
+    || enemyBases.find((base) => !bestAttack(base, war)) || enemyBases[0];
+  const requested = selection || params.get("target");
+  const target = war.problems.find((base) => baseKey(base, war) === requested)
+    || preferredEnemy
+    || war.problems[0];
+  const targetKey = target && baseKey(target, war);
+  const best = target && bestAttack(target, war);
+  const latestAttack = battling && war.attacks.at(-1);
+  const recentBase = latestAttack && attackingBase(war, latestAttack);
+  const recentKey = recentBase && baseKey(recentBase, war);
+  const enemyTarget = side && target?.assigned_to_clan === war[`clan_${enemy}_id`];
+  const previousRecon = enemyTarget && war.spells.find((spell) => spell.spell_type === "recon" &&
+    spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
+  const canAttack = user && enemyTarget && remaining > 0 && war.status === "battle" && !error;
+  const report = war.attacks.find((attack) => attack.submission_id === params.get("report"));
+  const attackUrl = target && `/problems/${encodeURIComponent(target.problem_id)}?${new URLSearchParams({ warId, target: targetKey })}`;
+
+  async function resetTraining() {
+    setTrainingReset(true);
+    setTrainingError("");
+    try {
+      await api.resetDemoWar(warId);
+      setRevision((value) => value + 1);
+    } catch (err) {
+      setTrainingError(err.message || "Training war reset failed.");
+    } finally {
+      setTrainingReset(false);
+    }
+  }
+
+  function inspectBase(key) {
+    setSelection(key);
+    document.getElementById("selected-war-base")?.focus();
   }
 
   return (
-    <div className="arena-container py-8 space-y-5">
-      {/* Battlefield coordinates header */}
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-mono text-[var(--color-muted)]">
-          BATTLEFIELD: {warId?.toUpperCase()}
-        </span>
-        <button
-          type="button"
-          onClick={() => { sounds.playClick(); fetchWar(); }}
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--color-accent)] hover:underline"
-          title="Refresh war state"
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
-          </svg>
-          Refresh
-        </button>
+    <div className="arena-container battle-page">
+      <header className="battle-title">
+        <div><span className="battle-kicker">{demo ? "Training exercise" : `${war.war_size}v${war.war_size} Clan War`}</span><h1>War Room</h1></div>
+        {war.tournament_id && <Link href={`/tournaments?cup=${war.tournament_id}`} className="battle-text-link">Tournament bracket →</Link>}
+        <Link href="/wars/history" className="battle-text-link"><Flag size={16} aria-hidden="true" /> War history</Link>
+      </header>
+      {error && <p className="battle-notice" role="status">Connection interrupted. Showing the last confirmed map. <button onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
+      {trainingError && <p className="battle-notice" role="alert">{trainingError}</p>}
+      {ended && <WarResults war={war} playerSide={side} playerUid={user?.uid} />}
+      {!ended && <section className="battle-scoreboard" aria-label="War score">
+        {["a", "b"].map((team) => (
+          <div className="battle-score" data-side={team} key={team}>
+            <Shield size={30} aria-hidden="true" />
+            <div><strong>{war[`clan_${team}_name`]}</strong><small>{side === team ? "Your clan · " : ""}{war[`clan_${team}_destruction`]}% destruction</small></div>
+            <b>{war[`clan_${team}_stars`]}</b>
+          </div>
+        ))}
+        <div className="battle-clock">
+          <span className="battle-kicker" role="status">{PHASE[war.status] || war.status}</span>
+          {war.status === "battle" && war.battle_end && <BattleTimer targetTime={war.battle_end} label="Battle ends in" />}
+          {war.status === "preparation" && war.preparation_end && <BattleTimer targetTime={war.preparation_end} label="Battle begins in" />}
+        </div>
+      </section>}
+      {preparing && <section className="prep-briefing" aria-label="Preparation orders">
+        <div><h2>Preparation Orders</h2>
+          <p className="battle-muted">Scout enemy bases, arm defenses, and assign attack targets.</p></div>
+        {side && <dl><div><dt>Allied bases armed</dt><dd>{armed}/{alliedBases.length}</dd></div>
+          <div><dt>Targets assigned</dt><dd>{assigned.length}/{enemyBases.length}</dd></div></dl>}
+      </section>}
+      {sawPreparation && war.status === "battle" && <p className="battle-notice" role="status">
+        Battle Day is live. Defense traps are locked and attacks are open.
+        {side && !enemyTarget && preferredEnemy && <> <button type="button" onClick={() => setSelection(baseKey(preferredEnemy, war))}>Select enemy target</button></>}
+      </p>}
+      {report && <p className="battle-notice" role="status">Attack recorded on base {report.target_position}. {report.stars_earned}/3 stars earned. The map shows each base’s best attack.</p>}
+      <div id={ended ? "final-battlefield" : undefined} className="battle-layout" data-preparing={preparing} data-live-battle={battling || ended}>
+        <section className="battle-field" aria-label="Battlefield">
+          <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
+          <div className="battle-field__terrain">
+            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} latest={recentKey} onSelect={setSelection} />)}
+          </div>
+          <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
+            {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
+            <button type="button" aria-label="Refresh battlefield" title="Refresh battlefield" onClick={() => setRevision((value) => value + 1)}><RotateCw size={16} /></button>
+          </div>
+        </section>
+        <section id="selected-war-base" tabIndex={-1} className="battle-intel" aria-label="Selected base">
+          {target ? <>
+            <span className="battle-kicker"><Crosshair size={16} aria-hidden="true" /> {enemyTarget ? "Enemy base" : side ? "Allied base" : "Base"} {String(target.slot_position).padStart(2, "0")}</span>
+            <div className="battle-intel__crest" data-side={targetKey[0]}><Castle size={47} strokeWidth={1.5} aria-hidden="true" /></div>
+            <h2>{target.title}</h2>
+            <span className={`battle-difficulty badge-${target.difficulty}`}>{target.difficulty}</span>
+            {preparing ? side ? <PreparationPanel key={targetKey} war={war} target={target} clanId={war[`clan_${side}_id`]} user={user}
+              roster={roster} offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />
+              : <p className="battle-muted">Clan members can scout and prepare defenses.</p> : <>
+            <div className="battle-intel__stats">
+              <div><span>Best attack</span><StarRating stars={best?.stars_earned ?? 0} size={21} /></div>
+              <div><span>Destruction</span><strong>{best?.destruction_pct ?? 0}%</strong></div>
+            </div>
+            {enemyTarget && target.tag && <p className="prep-feedback">Assigned to {target.tag}</p>}
+            {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
+            {canAttack ? <Link href={attackUrl} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
+              : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
+            {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
+              clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
+              offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
+            </>}
+          </> : <p className="battle-muted">No bases assigned.</p>}
+        </section>
+        {(battling || ended) && <BattleFeed war={war} live={battling && streamOnline && !error} onSelect={inspectBase} />}
+        {preparing && side && <div className="prep-coordination">
+          <section className="prep-orders" aria-labelledby="prep-orders-title">
+            <h2 id="prep-orders-title"><ClipboardList size={20} aria-hidden="true" /> Attack Plan</h2>
+            {assigned.length ? <ul>{assigned.map((base) => <li key={baseKey(base, war)}>
+              <button type="button" onClick={() => setSelection(baseKey(base, war))}><strong>Base {base.slot_position} · {base.title}</strong><span>{base.tag}</span></button>
+            </li>)}</ul> : <p className="battle-muted">Select an enemy base to claim it or assign it to a clanmate.</p>}
+          </section>
+          {!demo && user && <WarChatHUD warId={warId} uid={user.uid} inline />}
+        </div>}
       </div>
-
-      {/* Score Banner — sticky at top while scrolling */}
-      <div className="sticky top-[64px] z-[var(--z-sticky)] pt-1">
-        <ScoreBanner war={war} />
-      </div>
-
-      {/* Attacks remaining */}
-      <AttacksRemaining used={0} total={2} />
-
-      {/* War Map */}
-      <WarMap war={war} currentClanId={war?.clan_a_id} userAttacksRemaining={2} />
-      <WarChatHUD
-        warId={war?.war_id}
-        clanId={war?.clan_a_id}
-        clanAId={war?.clan_a_id}
-        clanAName={war?.clan_a_name}
-        clanBName={war?.clan_b_name}
-        currentHandle={typeof window !== "undefined" ? (localStorage.getItem("coc_auth_token") || "Warrior") : "Warrior"}
-      />
+      {battling && side && !demo && user && <WarChatHUD warId={warId} uid={user.uid} />}
     </div>
   );
 }

@@ -1,89 +1,49 @@
 "use client";
 
-import React from "react";
+import { useId, useState } from "react";
+import { competitiveDate, signedRating } from "@/lib/rank";
 
 export default function EloChart({ history }) {
-  if (!history || history.length === 0) return null;
+  const gradient = useId();
+  const [index, setIndex] = useState(null);
+  if (!history.length) return null;
 
-  const W = 360;
-  const H = 120;
-  const PAD = 24;
+  const width = 660;
+  const height = 230;
+  const left = 52;
+  const right = 19;
+  const top = 14;
+  const bottom = 24;
+  const last = history.length - 1;
+  const current = index ?? last;
+  const point = history[current];
+  const ratings = history.map((snapshot) => snapshot.elo);
+  const high = Math.ceil((Math.max(...ratings) + 8) / 10) * 10;
+  const low = Math.floor((Math.min(...ratings) - 8) / 10) * 10;
+  const x = (i) => left + i / Math.max(1, last) * (width - left - right);
+  const y = (rating) => top + (high - rating) / (high - low) * (height - top - bottom);
+  const points = history.map((snapshot, i) => `${x(i)},${y(snapshot.elo)}`).join(" ");
+  const base = height - bottom;
 
-  const elos = history.map((h) => h.elo);
-  const minElo = Math.min(...elos) - 20;
-  const maxElo = Math.max(...elos) + 20;
-
-  const sx = (i) => PAD + (i / Math.max(1, elos.length - 1)) * (W - PAD * 2);
-  const sy = (e) => H - PAD - ((e - minElo) / Math.max(1, maxElo - minElo)) * (H - PAD * 2);
-
-  const pathD = elos.map((e, i) => `${i === 0 ? "M" : "L"} ${sx(i)} ${sy(e)}`).join(" ");
-  const areaD = `${pathD} L ${sx(elos.length - 1)} ${H - PAD} L ${PAD} ${H - PAD} Z`;
-  const latestElo = elos[elos.length - 1];
-
-  return (
-    <div className="w-full flex flex-col items-center">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="w-full max-w-[360px] h-auto overflow-visible select-none"
-      >
-        {/* Horizontal grid lines */}
-        {[0.25, 0.5, 0.75].map((frac) => {
-          const yVal = PAD + frac * (H - PAD * 2);
-          return (
-            <line
-              key={frac}
-              x1={PAD}
-              y1={yVal}
-              x2={W - PAD}
-              y2={yVal}
-              stroke="var(--color-rule)"
-              strokeDasharray="3 3"
-              strokeWidth="1"
-            />
-          );
-        })}
-
-        {/* Shaded Area */}
-        <path d={areaD} fill="var(--color-accent)" opacity="0.12" />
-
-        {/* ELO Trend Line */}
-        <path
-          d={pathD}
-          fill="none"
-          stroke="var(--color-accent)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Data Points */}
-        {elos.map((e, i) => (
-          <g key={i}>
-            <circle
-              cx={sx(i)}
-              cy={sy(e)}
-              r={3.5}
-              fill="var(--color-accent)"
-              stroke="var(--color-paper)"
-              strokeWidth="1.5"
-            />
-          </g>
-        ))}
-
-        {/* Current ELO Tag */}
-        <text
-          x={sx(elos.length - 1)}
-          y={sy(latestElo) - 8}
-          textAnchor="middle"
-          fill="var(--color-accent)"
-          fontSize="11"
-          fontWeight="bold"
-          fontFamily="var(--font-mono)"
-        >
-          {latestElo} ELO
-        </text>
-      </svg>
-    </div>
-  );
+  return <figure className="rank-chart">
+    <figcaption><span>{competitiveDate(point.timestamp) || "Starting rating"}</span>
+      <strong>{point.elo} ELO {point.delta !== null && <small data-direction={Math.sign(point.delta)}>{signedRating(point.delta)}</small>}</strong>
+    </figcaption>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`ELO history from ${ratings[0]} to ${ratings[last]}`}>
+      <defs><linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
+        <stop offset="0%" stopColor="currentColor" stopOpacity=".26" /><stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+      </linearGradient></defs>
+      {[high, Math.round((low + high) / 2), low].map((rating) => <g key={rating} className="rank-chart__axis">
+        <text x={left - 8} y={y(rating) + 4} textAnchor="end">{rating}</text>
+        <line x1={left} x2={width - right} y1={y(rating)} y2={y(rating)} />
+      </g>)}
+      <polygon points={`${left},${base} ${points} ${x(last)},${base}`} fill={`url(#${gradient})`} />
+      <polyline points={points} className="rank-chart__line" />
+      <line x1={x(current)} x2={x(current)} y1={top} y2={base} className="rank-chart__marker" />
+      <circle cx={x(current)} cy={y(point.elo)} r="5.5" className="rank-chart__point" />
+    </svg>
+    <label>Explore rating history<input type="range" min={0} max={last} value={current}
+      aria-valuetext={`${competitiveDate(point.timestamp) || "Starting rating"}, ${point.elo} ELO`}
+      onChange={(event) => setIndex(Number(event.target.value))} /></label>
+  </figure>;
 }
-

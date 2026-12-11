@@ -1,0 +1,19 @@
+.regalia {display:inline-grid;position:relative;isolation:isolate;width:var(--portrait,110px);aspect-ratio:1;flex:none;color:#98a6bc;filter:drop-shadow(0 6px 7px #0008)}
+.regalia[data-frame=frost] {color:#91eeff}
+.regalia[data-frame=arcane] {color:#cf96ff}
+.regalia[data-frame=solar] {color:#ffca58}
+.reg-face {position:absolute;inset:12%;display:grid;place-items:center;border-radius:100%;background:radial-gradient(circle at 50% 30%,#353957,#090c15 75%);box-shadow:0 0 19px color-mix(in srgb,currentColor 38%,transparent)}
+.reg-face svg {width:90%;filter:drop-shadow(0 3px 3px #000a)}
+.regalia>svg {position:absolute;inset:0;width:100%}
+.reg-badge {display:inline-grid;place-items:center;vertical-align:middle;color:#c4d3e8;width:var(--badge,30px);aspect-ratio:1;clip-path:polygon(50% 0,96% 24%,96% 72%,50% 100%,4% 72%,4% 24%);background:linear-gradient(135deg,currentColor,#121522 47%,currentColor);isolation:isolate;position:relative}
+.reg-badge:before {content:"";position:absolute;inset:6%;clip-path:inherit;background:linear-gradient(150deg,#ffffff30,#111525 55%),#101522;z-index:-1}
+.reg-badge svg {width:62%;height:62%;filter:drop-shadow(0 0 5px currentColor)}
+.reg-badge[data-id=bolt] {color:#6be5ff}
+.reg-badge[data-id=inferno] {color:#ff8c49}
+.reg-badge[data-id=laurel] {color:#ffdc7c}
+.reg-title {display:flex;align-items:center;gap:8px;color:#ffd78d;font:700 .86rem var(--font-mono);letter-spacing:.06em;text-transform:uppercase}
+.rank-profile-hero__identity .regalia {--portrait:clamp(75px,11vw,145px)}
+.regalia[data-frame=halo] {color:#ffdf9c;filter:drop-shadow(0 0 7px #ffa83d99)}
+.regalia[data-frame=shard] {color:#b1c4ff;filter:drop-shadow(0 0 6px #847cffad)}
+.reg-badge[data-id=snow] {color:#90eaff}
+.reg-badge[data-id=starfall] {color:#ffcd83}

@@ -6,9 +6,10 @@ import StarRating from "./StarRating";
 import BattleTimer from "./BattleTimer";
 import BattleReplayModal from "./BattleReplayModal";
 import { api } from "@/lib/api";
+import { baseKey, bestAttack } from "@/lib/battle";
 import { sounds } from "@/lib/sounds";
 
-export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 }) {
+export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, tacticsOnly = false }) {
   const [currentWar, setCurrentWar] = useState(war);
   const [scoutedProblem, setScoutedProblem] = useState(null);
   const [isAddingTrap, setIsAddingTrap] = useState(false);
@@ -188,7 +189,7 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
   return (
     <div className="w-full space-y-8">
       {/* ── War Status & Score Header (Esports Arena Glassmorphism) ── */}
-      <div className="surface-elevated p-6 sm:p-8 relative overflow-hidden border border-[var(--color-rule-2)] rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.6)]">
+      {!tacticsOnly && <div className="surface-elevated p-6 sm:p-8 relative overflow-hidden border border-[var(--color-rule-2)] rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.6)]">
         {/* Subtle dual-color ambient glow behind clan sides */}
         <div className="absolute top-0 left-0 w-1/3 h-full bg-[var(--color-accent)]/5 blur-3xl pointer-events-none" />
         <div className="absolute top-0 right-0 w-1/3 h-full bg-[var(--color-cool)]/5 blur-3xl pointer-events-none" />
@@ -306,7 +307,13 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
             </div>
           </div>
         </div>
-      </div>
+      </div>}
+
+      {tacticsOnly && currentWar.war_id === "demo_war" && (
+        <button type="button" className="btn-secondary" disabled={isResetting} onClick={handleResetDemo}>
+          {isResetting ? "Resetting…" : "Reset training exercise"}
+        </button>
+      )}
 
       {/* ── Real-Time SSE Live War Feed ── */}
       {liveEvents.length > 0 && (
@@ -542,14 +549,16 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
 
           <div className="space-y-3">
             {clanAProblems.map((prob, idx) => {
-              const slotNum = idx + 1;
+              const slotNum = prob.slot_position ?? idx + 1;
               const canAttack = !isClanA && isBattleActive && userAttacksRemaining > 0;
-              const destructionPct = prob.stars_earned === 3 ? 100 : prob.stars_earned === 2 ? 66 : prob.stars_earned === 1 ? 33 : 0;
-              const isDecimated = prob.stars_earned === 3;
+              const best = bestAttack(prob, currentWar);
+              const stars = best?.stars_earned ?? 0;
+              const destructionPct = best?.destruction_pct ?? 0;
+              const isDecimated = stars === 3;
 
               return (
                 <div
-                  key={prob.problem_id || idx}
+                  key={slotNum}
                   className={`card-gamified p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden ${
                     isDecimated
                       ? "border-[var(--tier-gold)]/40 bg-[var(--color-paper-2)]/90"
@@ -584,7 +593,7 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
                           {prob.difficulty}
                         </span>
                         <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--color-muted)]">
-                          <span>HP:</span>
+                          <span>Destruction</span>
                           <div className="w-20 bg-[var(--color-paper-3)] h-2 rounded-full overflow-hidden border border-[var(--color-rule)]">
                             <div
                               className={`h-full rounded-full transition-all duration-300 ${
@@ -600,19 +609,13 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
                   </div>
 
                   <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end flex-wrap">
-                    <StarRating stars={prob.stars_earned || 0} size={22} />
-                    {prob.stars_earned > 0 && (
+                    <StarRating stars={stars} size={22} />
+                    {best && (
                       <button
                         type="button"
                         onClick={() => {
                           sounds.playClick();
-                          setReplayAttack({
-                            target_position: slotNum,
-                            stars_earned: prob.stars_earned,
-                            attacker_uid: "warrior_alex",
-                            attacker_clan_id: currentWar.clan_a_name,
-                            time_taken_ms: 680,
-                          });
+                          setReplayAttack(best);
                         }}
                         className="btn-secondary !min-h-[34px] !px-2.5 text-xs font-mono flex items-center gap-1 hover:border-[var(--color-accent)]"
                       >
@@ -629,9 +632,9 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
                     >
                       Scout
                     </button>
-                    {canAttack && (
+                    {!tacticsOnly && canAttack && (
                       <Link
-                        href={`/problems/${prob.problem_id}?warId=${currentWar.war_id}`}
+                        href={`/problems/${prob.problem_id}?warId=${currentWar.war_id}&target=${baseKey(prob, currentWar)}`}
                         onClick={() => sounds.playAttack()}
                         className="btn-primary !min-h-[34px] !px-4 text-xs font-mono font-bold"
                       >
@@ -658,14 +661,16 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
 
           <div className="space-y-3">
             {clanBProblems.map((prob, idx) => {
-              const slotNum = idx + 1;
+              const slotNum = prob.slot_position ?? idx + 1;
               const canAttack = isClanA && isBattleActive && userAttacksRemaining > 0;
-              const destructionPct = prob.stars_earned === 3 ? 100 : prob.stars_earned === 2 ? 66 : prob.stars_earned === 1 ? 33 : 0;
-              const isDecimated = prob.stars_earned === 3;
+              const best = bestAttack(prob, currentWar);
+              const stars = best?.stars_earned ?? 0;
+              const destructionPct = best?.destruction_pct ?? 0;
+              const isDecimated = stars === 3;
 
               return (
                 <div
-                  key={prob.problem_id || idx}
+                  key={slotNum}
                   className={`card-gamified p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden ${
                     isDecimated
                       ? "border-[var(--tier-gold)]/40 bg-[var(--color-paper-2)]/90"
@@ -700,7 +705,7 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
                           {prob.difficulty}
                         </span>
                         <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--color-muted)]">
-                          <span>HP:</span>
+                          <span>Destruction</span>
                           <div className="w-20 bg-[var(--color-paper-3)] h-2 rounded-full overflow-hidden border border-[var(--color-rule)]">
                             <div
                               className={`h-full rounded-full transition-all duration-300 ${
@@ -716,19 +721,13 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
                   </div>
 
                   <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end flex-wrap">
-                    <StarRating stars={prob.stars_earned || 0} size={22} />
-                    {prob.stars_earned > 0 && (
+                    <StarRating stars={stars} size={22} />
+                    {best && (
                       <button
                         type="button"
                         onClick={() => {
                           sounds.playClick();
-                          setReplayAttack({
-                            target_position: slotNum,
-                            stars_earned: prob.stars_earned,
-                            attacker_uid: "warrior_valkyrie",
-                            attacker_clan_id: currentWar.clan_b_name,
-                            time_taken_ms: 720,
-                          });
+                          setReplayAttack(best);
                         }}
                         className="btn-secondary !min-h-[34px] !px-2.5 text-xs font-mono flex items-center gap-1 hover:border-[var(--color-cool)]"
                       >
@@ -745,9 +744,9 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
                     >
                       Scout
                     </button>
-                    {canAttack && (
+                    {!tacticsOnly && canAttack && (
                       <Link
-                        href={`/problems/${prob.problem_id}?warId=${currentWar.war_id}`}
+                        href={`/problems/${prob.problem_id}?warId=${currentWar.war_id}&target=${baseKey(prob, currentWar)}`}
                         onClick={() => sounds.playAttack()}
                         className="btn-primary !min-h-[34px] !px-4 text-xs font-mono font-bold"
                       >
@@ -941,13 +940,13 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2 })
               >
                 Close Recon
               </button>
-              <Link
+              {!tacticsOnly && <Link
                 href={`/problems/${scoutedProblem.problem_id}?warId=${currentWar.war_id}`}
                 onClick={() => sounds.playAttack()}
                 className="btn-primary !min-h-[38px] !px-6 text-xs font-mono"
               >
                 ⚔️ Launch Attack
-              </Link>
+              </Link>}
             </div>
           </div>
         </div>

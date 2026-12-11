@@ -1,0 +1,80 @@
+.cups {padding-block:clamp(18px,3vw,40px);display:grid;gap:17px;--gold:#ffcf79;--line:#404958}
+.cups h1,.cups h2,.cups h3 {font:800 1.85rem/1.05 var(--font-display);text-transform:uppercase;overflow-wrap:anywhere}
+.cups h1 {font-size:clamp(2.65rem,6vw,5.6rem);margin:6px 0}
+.cups h3 {font-size:1.4rem}
+.cups p,.cup-panel footer {color:#c4ccd7;font-size:.86rem;line-height:1.55}
+.cup-hero,.cup-cards a,.cup-panel,.cup-dialog {border:1px solid var(--line);border-radius:12px;background:#161b24}
+.cup-hero,.cup-cards a>div,.cup-cards a span,.cup-cards a b,.cup-panel>header,.cup-info,.cup-victory,.cup-prize,.cup-match header,.cup-match>div,.cup-match a {display:flex;align-items:center;gap:9px}
+.cup-hero {position:relative;isolation:isolate;overflow:hidden;padding:20px clamp(18px,3vw,40px);justify-content:space-between;border-color:#986941;background:linear-gradient(97deg,#0e141ff7 14%,#11172382 60%,#3e2412af),url(/fortress-home.webp) center 46%/cover}
+.cup-hero:after {content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse 21% 100% at 86% 50%,#ffaa3066,transparent)}
+.cup-art {width:clamp(165px,18vw,255px);filter:drop-shadow(0 7px 10px #130c08a6)}
+.cup-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.cup-cards a {display:grid;gap:14px;padding:18px;background:linear-gradient(110deg,#1e2633,#121720)}
+.cup-cards a[aria-current],.cup-cards a:hover {border-color:#ec9b4e;background:linear-gradient(110deg,#412b20,#1a1b22);box-shadow:inset 0 0 24px #f4922510}
+.cup-cards a>div {flex-wrap:wrap;gap:13px;font-size:.82rem;color:#c6ced8}
+.cup-cards a span,.cup-cards a b {gap:5px}
+.cup-cards a b,.cup-cards a>div>svg,.cup-prize,.cup-victory>svg,.cup-match a,.cup-podium small,.cup-victory small {color:var(--gold)}
+.cup-cards a b,.cup-cards a>div>svg:last-child,.cup-match>div>b,.cup-victory>:last-child:not(div) {margin-left:auto}
+.cups small,.cup-panel footer,.cup-prize {font:600 .76rem var(--font-mono)}
+.cup-cards small,.cup-match header small,.cup-victory small,.cup-podium small {text-transform:uppercase;letter-spacing:.06em}
+.cup-cards [data-status=open] {color:#8fe8b8}
+.cup-cards [data-status=live],.cup-match[data-active=true] header small {color:#ffab61}
+.cup-panel {overflow:hidden}
+.cup-panel>header,.cup-info,.cup-victory,.cup-panel footer {padding:18px clamp(15px,2vw,26px);justify-content:space-between;gap:15px;flex-wrap:wrap}
+.cup-panel>header h2 {font-size:2.25rem;margin-top:4px}
+.cup-info,.cup-victory {border-block:1px solid var(--line);background:#10151e}
+.cup-info>div:first-child,.cup-victory>div {flex:1 1 300px}
+.cup-info p {margin-top:5px;max-width:760px}
+.cup-info .btn-primary {gap:8px}
+.cup-victory {background:linear-gradient(100deg,#56351d,#1e2027);border-color:#82532e}
+.cup-victory h2 {margin:4px 0;font-size:2.5rem;color:#fff1c6}
+.cup-bracket {--gap:clamp(30px,5vw,78px);display:grid;grid-template-columns:1fr 1fr .72fr;gap:var(--gap);align-items:center;padding:28px;background:radial-gradient(#53637d38 1px,transparent 1px) 0 0/15px 15px,#10151e}
+.cup-bracket>div:first-child {display:grid;grid-template-rows:1fr 1fr;gap:24px;position:relative}
+.cup-match {background:#1c2330;border:1px solid #465167;border-radius:8px;min-width:0;position:relative}
+.cup-match[data-active=true] {border-color:#cb8140;box-shadow:0 0 20px #ff982014}
+.cup-match header,.cup-match>div,.cup-match a,.cup-match>small {padding:10px 13px;font-size:.86rem}
+.cup-match header {justify-content:space-between;background:#0f1420;border-radius:8px 8px 0 0;color:#c5cbda}
+.cup-match header small {font-size:.65rem}
+.cup-match>div {border-top:1px solid #353f50;min-height:42px}
+.cup-match strong {overflow-wrap:anywhere}
+.cup-match svg {flex:none}
+.cup-match>div[data-win=true] {color:#ffe2a3;background:#4f371e88}
+.cup-match>div small {color:#8ed5ff}
+.cup-match>small {display:block;color:var(--gold)}
+.cup-match a {border-top:1px solid #424955;justify-content:center}
+.cup-match a:hover {background:#ffffff0a}
+.cup-bracket>div:first-child:after,.cup-bracket>.cup-match:before,.cup-bracket>.cup-match:after {content:"";position:absolute;top:50%;height:1px;width:calc(var(--gap) / 2 + 1px);background:#97744a;right:100%}
+.cup-bracket>div:first-child:after {top:calc(25% - 6px);height:calc(50% + 12px);left:100%;background:none;border:1px solid #97744a;border-left:none}
+.cup-bracket>.cup-match:after {left:100%;width:var(--gap)}
+.cup-podium {display:grid;text-align:center;justify-items:center;gap:5px;min-width:0}
+.cup-podium .cup-art {width:min(100%,152px)}
+.cup-panel footer {display:block;color:#b8c3d4;line-height:1.6;border-top:1px solid var(--line)}
+.cup-dialog {margin:auto;width:min(92vw,410px);color:#fff5da;padding:26px;text-align:center;background:radial-gradient(ellipse at top,#684722,#161b24 70%);border-color:#c89349}
+.cup-dialog::backdrop {background:#030714cd;backdrop-filter:blur(6px)}
+.cup-dialog>button:first-child {position:absolute;top:14px;right:14px}
+.cup-dialog .cup-art {width:165px;margin:0 auto 12px}
+.cup-dialog p {margin:13px 0 20px}
+.cup-dialog .btn-primary {width:100%}
+@media(prefers-reduced-motion:no-preference){.cup-dialog[open] .cup-art,.cup-victory>svg {animation:cup-rise .38s ease-out}
+@keyframes cup-rise {from{opacity:.25;transform:scale(.7) translateY(16px)}75%{transform:scale(1.06)}}}
+@media(max-width:930px){
+.cup-cards {grid-template-columns:1fr}
+.cup-cards a {grid-template-columns:1fr 1fr;align-items:center;padding:12px;gap:7px}
+.cup-cards a>div:last-child {grid-column:1/-1}
+.cup-cards h2 {font-size:1.36rem;text-align:right}
+.cup-bracket {grid-template-columns:1fr 1fr;padding:16px}
+.cup-podium {grid-column:1/-1}
+.cup-bracket>.cup-match:after {display:none}
+}
+@media(max-width:650px){
+.cup-hero .cup-art {position:absolute;right:-12px;width:145px;opacity:.38;z-index:-1}
+.cup-bracket {grid-template-columns:minmax(0,1fr);gap:22px}
+.cup-bracket>div:first-child {gap:12px}
+.cup-bracket>div:first-child:after,.cup-bracket>.cup-match:before {display:none}
+.cup-bracket>.cup-match:after {display:block;height:22px;width:1px;left:50%;top:-23px}
+.cup-cards a>div {gap:6px;font-size:.76rem}
+.cup-cards small {font-size:.64rem}
+.cup-info .btn-primary,.cup-victory .btn-primary {width:100%}
+.cup-info>div:first-child {flex-basis:100%}
+.cup-podium .cup-art {width:95px}
+}

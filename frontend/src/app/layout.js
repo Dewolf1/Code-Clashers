@@ -1,4 +1,5 @@
 import "./globals.css";
+import SocialProvider from "@/context/SocialContext";
 import Navbar from "@/components/Navbar";
 import { UserProvider } from "@/context/UserContext";
 import { ToastProvider } from "@/context/ToastContext";
@@ -29,6 +30,7 @@ export default function RootLayout({ children }) {
       <body className="min-h-screen flex flex-col bg-[var(--color-paper)] text-[var(--color-ink)] selection:bg-[var(--color-accent)] selection:text-[var(--color-accent-ink)]">
         <UserProvider>
           <ToastProvider>
+            <SocialProvider>
             <a href="#main-content" className="skip-link">
               Skip to content
             </a>
@@ -49,6 +51,7 @@ export default function RootLayout({ children }) {
                 </div>
               </div>
             </footer>
+            </SocialProvider>
           </ToastProvider>
         </UserProvider>
       </body>

@@ -7,7 +7,7 @@ import React, { useEffect, useState } from "react";
  * Esports digital HUD countdown clock styled with Saira Condensed 800.
  * Includes tactical bevel bezel, dynamic urgency aura, and critical hazard alert.
  */
-export default function BattleTimer({ targetTime, label = "Time Remaining" }) {
+export default function BattleTimer({ targetTime, label = "Time Remaining", warningSeconds = 300 }) {
   const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0, isExpired: false, isCritical: false });
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function BattleTimer({ targetTime, label = "Time Remaining" }) {
       const hours = Math.floor(diff / (1000 * 60 * 60));
       const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
       const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-      const isCritical = diff < 5 * 60 * 1000; // < 5 mins
+      const isCritical = diff <= warningSeconds * 1000;
 
       setTimeLeft({ hours, minutes, seconds, isExpired: false, isCritical });
     }
@@ -34,12 +34,12 @@ export default function BattleTimer({ targetTime, label = "Time Remaining" }) {
     calculate();
     const interval = setInterval(calculate, 1000);
     return () => clearInterval(interval);
-  }, [targetTime]);
+  }, [targetTime, warningSeconds]);
 
   const pad = (n) => String(n).padStart(2, "0");
 
   return (
-    <div className={`flex flex-col items-center px-4 py-2 rounded-lg transition-all ${
+    <div className={`battle-timer flex flex-col items-center px-4 py-2 rounded-lg transition-all ${
       timeLeft.isCritical
         ? "bg-[var(--color-bad-soft)] border border-[var(--color-bad)] animate-hud-danger"
         : "bg-[var(--color-paper-2)]/80 border border-[var(--color-rule-2)]"
@@ -57,7 +57,7 @@ export default function BattleTimer({ targetTime, label = "Time Remaining" }) {
         </span>
       </div>
       <div
-        className={`font-display text-3xl sm:text-4xl tabular-nums font-extrabold tracking-tight ${
+        className={`battle-timer__digits font-display text-3xl sm:text-4xl tabular-nums font-extrabold tracking-tight ${
           timeLeft.isCritical
             ? "text-[var(--color-bad)] drop-shadow-[0_0_12px_var(--color-bad)]"
             : timeLeft.isExpired

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 import json
 import math
 import random
@@ -11,10 +12,12 @@ import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 
 from app.config import settings
 from app.models.schemas import (
     CastSpellRequest,
+    ClanResponse,
     DefenseTrap,
     DefenseTrapCreate,
     DemoResetResponse,
@@ -26,11 +29,11 @@ from app.models.schemas import (
     WarSpell,
     WarStatus,
 )
-from app.services.elo import build_elo_snapshot, ensure_user_profile
-from app.services.fuzzer import generate_adversarial_traps
+from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
+from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
 from app.services.war_engine import war_engine
-from app.utils.auth import get_current_user
-from app.utils.firebase_admin import get_db
+from app.utils.auth import get_current_user, security
+from app.utils.firebase_admin import get_db, run_atomic
 
 router = APIRouter()
 
@@ -61,8 +64,9 @@ class WarConnectionManager:
         self._rooms: dict[str, list[WebSocket]] = {}
         self._history: dict[str, list[dict]] = {}
 
-    async def connect(self, war_id: str, ws: WebSocket):
-        await ws.accept()
+    async def connect(self, war_id: str, ws: WebSocket, *, accept: bool = True):
+        if accept:
+            await ws.accept()
         self._rooms.setdefault(war_id, []).append(ws)
         self._history.setdefault(war_id, [])
         # Replay last 50 messages on connect
@@ -100,125 +104,161 @@ class WarConnectionManager:
 
 
 ws_manager = WarConnectionManager()
+clan_chat = WarConnectionManager()
+TRAP_CAPACITY = 6
+
+
+def _matchmaking_update(db, operation):
+    """Serialize queue changes in Firestore and apply them atomically."""
+    if not hasattr(db, "transaction"):
+        # Mock operations run synchronously on the server event loop.
+        return operation(lambda ref: ref.get(), lambda query: query.stream(),
+                         lambda ref, data: ref.set(data), lambda ref, data: ref.update(data))
+
+    from firebase_admin import firestore
+
+    @firestore.transactional
+    def run(transaction):
+        guard = db.collection("matchmaking").document("queue")
+        guard.get(transaction=transaction)
+        result = operation(
+            lambda ref: ref.get(transaction=transaction),
+            lambda query: query.stream(transaction=transaction),
+            transaction.set,
+            transaction.update,
+        )
+        transaction.set(guard, {"updated_at": datetime.now(timezone.utc)})
+        return result
+
+    return run(db.transaction())
+
+
+def _queue_clan(db, user, read):
+    clan_id = user.get("clan_id")
+    if not clan_id:
+        raise HTTPException(400, "Join a clan before searching for a war")
+    if user.get("clan_role") not in ("leader", "elder"):
+        raise HTTPException(403, "Only clan leaders and elders can manage matchmaking")
+    ref = db.collection("clans").document(clan_id)
+    clan = read(ref).to_dict()
+    if not clan or user["uid"] not in clan.get("member_uids", []):
+        raise HTTPException(404, "Clan membership not found")
+    return ref, clan
+
+
+@router.get("/lobby")
+async def get_war_lobby(current_user: dict = Depends(get_current_user)):
+    """Fetch the caller's roster, queue state, and active match in one request."""
+    db = get_db()
+    _, user = ensure_user_profile(db, current_user["uid"], current_user)
+    clan_id = user.get("clan_id")
+    clan = db.collection("clans").document(clan_id).get().to_dict() if clan_id else None
+    profile = {field: user.get(field) for field in ("uid", "username", "clan_role")}
+    if not clan or user["uid"] not in clan.get("member_uids", []):
+        return {"player": profile, "clan": None, "roster": [], "queue": None, "war": None}
+
+    if clan.get("tournament_id"):
+        from app.routers.tournaments import refresh
+        refresh(db, clan["tournament_id"], current_user["uid"])
+        clan = db.collection("clans").document(clan_id).get().to_dict() or clan
+    war = _read_war(clan["current_war_id"]) if clan.get("current_war_id") else None
+    if war and war.status == WarStatus.ENDED:
+        war = None
+        clan = db.collection("clans").document(clan_id).get().to_dict() or clan
+
+    users = db.collection("users")
+    member_ids = clan.get("member_uids", [])
+    refs = [users.document(uid) for uid in member_ids]
+    docs = db.get_all(refs) if hasattr(db, "get_all") else (ref.get() for ref in refs)
+    members = {doc.id: doc.to_dict() or {} for doc in docs}
+    roster = [
+        {
+            "uid": uid,
+            "name": members.get(uid, {}).get("username", uid),
+            "role": members.get(uid, {}).get("clan_role") or "member",
+            "elo": members.get(uid, {}).get("elo_rating", settings.DEFAULT_USER_ELO),
+        }
+        for uid in member_ids
+    ]
+    queue = None
+    if clan.get("is_war_searching"):
+        queue = {"war_size": clan.get("search_war_size") or 5, "started_at": clan.get("search_started_at")}
+
+    return {"player": profile, "clan": ClanResponse(**clan), "roster": roster, "queue": queue,
+            "war": war.model_dump(include={"war_id", "status", "war_size", "clan_a_id", "clan_b_id",
+                                           "clan_a_name", "clan_b_name"}) if war else None}
 
 
 @router.post("/search", response_model=dict)
-async def start_war_search(
-    payload: WarSearchRequest,
-    current_user: dict = Depends(get_current_user),
-):
-    """
-    Initiate war search for the caller's clan.
-    If another compatible clan is searching with similar ELO, matches them immediately.
-    """
+async def start_war_search(payload: WarSearchRequest, current_user: dict = Depends(get_current_user)):
+    """Queue a ready roster or pair it with the oldest compatible clan."""
+    from app.routers.problems import ensure_seeded_problems
+
     db = get_db()
-    uid = current_user["uid"]
-
-    user_doc = db.collection("users").document(uid).get()
-    if not user_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-    user_data = user_doc.to_dict()
-    clan_id = user_data.get("clan_id")
-    clan_role = user_data.get("clan_role")
-
-    if not clan_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You are not in a clan")
-
-    if clan_role not in ["leader", "elder"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Clan Leaders and Elders can initiate War Search",
-        )
-
-    clan_ref = db.collection("clans").document(clan_id)
-    clan_doc = clan_ref.get()
-    if not clan_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clan not found")
-
-    clan_data = clan_doc.to_dict()
-    if clan_data.get("current_war_id"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Clan is already in a war")
-
-    # Matchmaking search: look for searching clans
+    ensure_seeded_problems()
     war_size = payload.war_size
-    candidates = (
-        db.collection("clans")
-        .where("is_war_searching", "==", True)
-        .stream()
-    )
+    problems = list(islice(
+        (problem for doc in db.collection("problems").stream()
+         if not (problem := doc.to_dict()).get("practice_only")),
+        war_size * 2,
+    ))
 
-    opponent = None
-    for cand in candidates:
-        c_data = cand.to_dict()
-        if c_data.get("clan_id") != clan_id and c_data.get("search_war_size") == war_size:
-            opponent = c_data
-            break
+    def search(read, stream, set_doc, update):
+        user = read(db.collection("users").document(current_user["uid"])).to_dict() or {}
+        clan_ref, clan = _queue_clan(db, user, read)
+        if clan.get("tournament_id"):
+            raise HTTPException(409, "Your clan is registered for a tournament")
+        if clan.get("current_war_id"):
+            return {"status": "matched", "war_id": clan["current_war_id"]}
+        if clan.get("is_war_searching"):
+            return {"status": "searching", "war_size": clan.get("search_war_size") or war_size}
+        if len(clan.get("member_uids", [])) < war_size:
+            raise HTTPException(400, f"Your roster needs at least {war_size} members for this bracket")
 
-    if opponent:
-        # Match found! Fetch problems pool
-        problems_pool = [
-            doc.to_dict() for doc in db.collection("problems").limit(war_size * 2).stream()
-        ]
-
-        war_data = war_engine.create_war_instance(
-            clan_a=clan_data,
-            clan_b=opponent,
-            war_size=war_size,
-            problems_pool=problems_pool,
+        rating = clan.get("clan_elo", settings.DEFAULT_CLAN_ELO)
+        candidates = (
+            doc.to_dict() for doc in stream(db.collection("clans").where("is_war_searching", "==", True))
         )
+        compatible = [
+            candidate for candidate in candidates
+            if candidate["clan_id"] != clan["clan_id"] and candidate.get("search_war_size") == war_size
+            and not candidate.get("current_war_id") and len(candidate.get("member_uids", [])) >= war_size
+            and abs(candidate.get("clan_elo", settings.DEFAULT_CLAN_ELO) - rating) <= settings.ELO_MATCH_RANGE
+        ]
+        opponent = min(compatible, key=lambda candidate: candidate.get("search_started_at") or "", default=None)
+        if opponent is None:
+            update(clan_ref, {
+                "is_war_searching": True,
+                "search_war_size": war_size,
+                "search_started_at": datetime.now(timezone.utc).isoformat(),
+            })
+            return {"status": "searching", "clan_id": clan["clan_id"], "war_size": war_size}
 
-        # Save war in Firestore
-        db.collection("wars").document(war_data["war_id"]).set(war_data)
+        war = war_engine.create_war_instance(clan, opponent, war_size, problems)
+        set_doc(db.collection("wars").document(war["war_id"]), war)
+        deployed = {"is_war_searching": False, "current_war_id": war["war_id"],
+                    "search_war_size": None, "search_started_at": None}
+        update(clan_ref, deployed)
+        update(db.collection("clans").document(opponent["clan_id"]), deployed)
+        return {"status": "matched", "war_id": war["war_id"], "opponent": opponent["name"], "war": war}
 
-        # Update Clan A
-        clan_ref.update({
-            "is_war_searching": False,
-            "current_war_id": war_data["war_id"],
-        })
-
-        # Update Clan B
-        db.collection("clans").document(opponent["clan_id"]).update({
-            "is_war_searching": False,
-            "current_war_id": war_data["war_id"],
-        })
-
-        return {
-            "status": "matched",
-            "war_id": war_data["war_id"],
-            "opponent": opponent.get("name"),
-            "war": war_data,
-        }
-
-    # No match yet -> enqueue
-    clan_ref.update({
-        "is_war_searching": True,
-        "search_war_size": war_size,
-    })
-
-    return {
-        "status": "searching",
-        "clan_id": clan_id,
-        "war_size": war_size,
-        "message": "Searching for opposing clan...",
-    }
+    return _matchmaking_update(db, search)
 
 
 @router.post("/cancel-search")
 async def cancel_war_search(current_user: dict = Depends(get_current_user)):
-    """Cancel clan war search."""
+    """Cancel the queue, or return the war if a match has already been assigned."""
     db = get_db()
-    uid = current_user["uid"]
 
-    user_doc = db.collection("users").document(uid).get()
-    clan_id = user_doc.to_dict().get("clan_id") if user_doc.exists else None
+    def cancel(read, _stream, _set, update):
+        user = read(db.collection("users").document(current_user["uid"])).to_dict() or {}
+        ref, clan = _queue_clan(db, user, read)
+        if clan.get("current_war_id"):
+            return {"status": "matched", "war_id": clan["current_war_id"]}
+        update(ref, {"is_war_searching": False, "search_war_size": None, "search_started_at": None})
+        return {"status": "search_cancelled"}
 
-    if not clan_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not in a clan")
-
-    clan_ref = db.collection("clans").document(clan_id)
-    clan_ref.update({"is_war_searching": False})
-    return {"status": "search_cancelled"}
+    return _matchmaking_update(db, cancel)
 
 
 DEMO_WAR_BASELINE = {
@@ -282,7 +322,10 @@ def ensure_seeded_wars():
     db = get_db()
     w_ref = db.collection("wars").document("demo_war")
     if not w_ref.get().exists:
-        w_ref.set(DEMO_WAR_BASELINE)
+        baseline = dict(DEMO_WAR_BASELINE)
+        baseline["battle_end"] = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
+        baseline.update(war_engine.compute_war_stars_and_destruction(baseline))
+        w_ref.set(baseline)
 
 
 # ── War History & Tournaments (placed before /{war_id}) ──────
@@ -297,10 +340,25 @@ async def get_war_history():
     history = []
     for doc in wars_stream:
         w = doc.to_dict()
+        if w.get("clan_a_id") and w.get("clan_b_id"):
+            preview, changed = war_engine.update_war_lifecycle(w.copy())
+            if changed or (preview.get("status") == WarStatus.ENDED and not w.get("elo_settled")):
+                w = _read_war(doc.id).model_dump(mode="json")
         attacks = w.get("attacks", [])
-        attackers = list({a.get("attacker_uid") for a in attacks if a.get("attacker_uid")})
+        spells = [spell for spell in w.get("spells", []) if spell.get("spell_type") != "recon"]
+        attackers = sorted({a["attacker_uid"] for a in attacks if a.get("attacker_uid")})
+        can_view = bool(w.get("clan_a_id") and w.get("clan_b_id"))
+        created_at = w.get("battle_start") or w.get("preparation_start")
+        ended_at = w.get("battle_end") if w.get("status") == WarStatus.ENDED else None
         history.append({
-            "war_id": w.get("war_id"),
+            "war_id": w.get("war_id") or doc.id,
+            "can_view": can_view,
+            "can_replay": can_view and (
+                any(attack.get("submitted_at") for attack in attacks)
+                or any(spell.get("created_at") for spell in spells)
+            ),
+            "clan_a_id": w.get("clan_a_id"),
+            "clan_b_id": w.get("clan_b_id"),
             "clan_a_name": w.get("clan_a_name", "Clan Alpha"),
             "clan_b_name": w.get("clan_b_name", "Clan Beta"),
             "clan_a_stars": w.get("clan_a_stars", 0),
@@ -308,12 +366,18 @@ async def get_war_history():
             "clan_a_destruction": w.get("clan_a_destruction", 0.0),
             "clan_b_destruction": w.get("clan_b_destruction", 0.0),
             "status": w.get("status", "battle"),
+            "winner_clan_id": w.get("winner_clan_id"),
+            "winner_name": (w.get("clan_a_name") if w.get("winner_clan_id") == w.get("clan_a_id")
+                            else w.get("clan_b_name")) if w.get("winner_clan_id") else None,
+            "war_size": w.get("war_size"),
             "slot_count": len(w.get("problems", [])),
             "attack_count": len(attacks),
+            "spell_count": len(spells),
             "attackers": attackers,
-            "created_at": w.get("battle_start", datetime.now(timezone.utc).isoformat()),
+            "created_at": created_at.isoformat() if isinstance(created_at, datetime) else created_at,
+            "ended_at": ended_at.isoformat() if isinstance(ended_at, datetime) else ended_at,
         })
-    return sorted(history, key=lambda x: (x["clan_a_stars"] + x["clan_b_stars"]), reverse=True)
+    return sorted(history, key=lambda item: item["ended_at"] or item["created_at"] or "", reverse=True)
 
 
 @router.post("/tournaments/create", response_model=Tournament)
@@ -370,92 +434,106 @@ async def get_active_war_for_clan(clan_id: str):
     if not war_id:
         return None
 
-    return await get_war(war_id)
+    return _read_war(war_id)
 
 
 # ── War Details by ID ───────────────────────────────────
 
 
-def _settle_war_elo(db, war_data: dict) -> None:
-    """Update clan & participant ELO ratings and append snapshot history once when a war ends."""
-    if war_data.get("elo_settled"):
+def _settle_war_elo(db, war, read, save):
+    """Save the final contribution ledger and apply the rating outcome once."""
+    contributions = {(row["clan_id"], row["uid"]): row for row in war_engine.war_contributions(war)}
+    war["elo_settled"] = True
+    war["contributions"] = list(contributions.values())
+    if war["war_id"] == "demo_war":
         return
 
-    war_id = war_data.get("war_id")
-    clan_a_id = war_data["clan_a_id"]
-    clan_b_id = war_data["clan_b_id"]
-    winner_id = war_data.get("winner_clan_id")
-    ended_at = datetime.now(timezone.utc).isoformat()
+    winner = war.get("winner_clan_id")
+    ended_at = war.get("battle_end") or datetime.now(timezone.utc).isoformat()
+    clan_ids = (war["clan_a_id"], war["clan_b_id"])
+    clan_refs = [db.collection("clans").document(cid) for cid in clan_ids]
+    clans = [read(ref).to_dict() for ref in clan_refs]
+    old_ratings = [(clan or {}).get("clan_elo", settings.DEFAULT_CLAN_ELO) for clan in clans]
+    new_ratings = war_engine.calculate_elo_change(*old_ratings, winner, clan_ids[0])
+    war["clan_ratings"] = {}
 
-    clan_a_ref = db.collection("clans").document(clan_a_id)
-    clan_b_ref = db.collection("clans").document(clan_b_id)
-    clan_a_doc = clan_a_ref.get()
-    clan_b_doc = clan_b_ref.get()
+    for idx, (cid, ref, clan, old, new) in enumerate(zip(clan_ids, clan_refs, clans, old_ratings, new_ratings)):
+        if clan:
+            rating = {"before": old, "after": new, "delta": new - old}
+            war["clan_ratings"][cid] = rating
+            changes = {
+                "clan_elo": new,
+                "elo_history": [*(clan.get("elo_history") or []), build_elo_snapshot(ended_at, new, new - old, war["war_id"])],
+                "wars_won": clan.get("wars_won", 0) + int(winner == cid),
+                "wars_lost": clan.get("wars_lost", 0) + int(winner not in (None, cid)),
+                "wars_drawn": clan.get("wars_drawn", 0) + int(winner is None),
+            }
+            if clan.get("current_war_id") == war["war_id"]:
+                changes["current_war_id"] = None
+            save(ref, changes)
 
-    c_a = clan_a_doc.to_dict() if clan_a_doc.exists else {}
-    c_b = clan_b_doc.to_dict() if clan_b_doc.exists else {}
+        uids = set((clan or {}).get("member_uids", []))
+        uids.update(uid for side, uid in contributions if side == cid)
+        for uid in sorted(uids):
+            other = clan_ids[1 - idx]
+            # Historical data can contain a stale roster entry after a player switches sides.
+            if (other, uid) in contributions:
+                continue
+            if idx == 1 and uid in (clans[0] or {}).get("member_uids", []) and (cid, uid) not in contributions:
+                continue
+            u_ref = db.collection("users").document(uid)
+            profile = read(u_ref).to_dict() or build_default_user_profile(uid)
+            before = profile.get("elo_rating", settings.DEFAULT_USER_ELO)
+            after, _ = war_engine.calculate_elo_change(before, old_ratings[1 - idx], winner, cid)
+            row = contributions.setdefault((cid, uid), {
+                "clan_id": cid, "uid": uid, "name": uid, "attacks": 0, "stars": 0, "scoring_bases": 0,
+            })
+            row["name"] = profile.get("username") or row["name"]
+            row["rating"] = {"before": before, "after": after, "delta": after - before}
+            save(u_ref, {
+                **profile,
+                "elo_rating": after,
+                "elo_history": [*(profile.get("elo_history") or []), build_elo_snapshot(ended_at, after, after - before, war["war_id"])],
+                "wars_participated": profile.get("wars_participated", 0) + 1,
+                "wars_won": profile.get("wars_won", 0) + int(winner == cid),
+            })
 
-    old_a_elo = c_a.get("clan_elo", settings.DEFAULT_CLAN_ELO)
-    old_b_elo = c_b.get("clan_elo", settings.DEFAULT_CLAN_ELO)
-    new_a_elo, new_b_elo = war_engine.calculate_elo_change(
-        old_a_elo, old_b_elo, winner_id, clan_a_id
-    )
-
-    for c_ref, c_doc, c_data, cid, opp_cid, old_elo, new_elo in (
-        (clan_a_ref, clan_a_doc, c_a, clan_a_id, clan_b_id, old_a_elo, new_a_elo),
-        (clan_b_ref, clan_b_doc, c_b, clan_b_id, clan_a_id, old_b_elo, new_b_elo),
-    ):
-        if not c_doc.exists:
-            continue
-        c_history = list(c_data.get("elo_history") or [])
-        c_history.append(build_elo_snapshot(ended_at, new_elo, new_elo - old_elo, war_id))
-        c_ref.update({
-            "clan_elo": new_elo,
-            "elo_history": c_history,
-            "current_war_id": None,
-            "wars_won": c_data.get("wars_won", 0) + (1 if winner_id == cid else 0),
-            "wars_lost": c_data.get("wars_lost", 0) + (1 if winner_id == opp_cid else 0),
-            "wars_drawn": c_data.get("wars_drawn", 0) + (1 if winner_id is None else 0),
-        })
-
-    attacks = war_data.get("attacks", [])
-    a_uids = set(c_a.get("member_uids", [])) | {
-        a.get("attacker_uid")
-        for a in attacks
-        if a.get("attacker_uid") and a.get("attacker_clan_id") == clan_a_id
-    }
-    b_uids = (
-        set(c_b.get("member_uids", []))
-        | {
-            a.get("attacker_uid")
-            for a in attacks
-            if a.get("attacker_uid") and a.get("attacker_clan_id") == clan_b_id
-        }
-    ) - a_uids
-
-    for p_uid, side_cid, opp_elo in (
-        [(u, clan_a_id, old_b_elo) for u in sorted(a_uids)]
-        + [(u, clan_b_id, old_a_elo) for u in sorted(b_uids)]
-    ):
-        u_ref, u_data = ensure_user_profile(db, p_uid)
-        old_u_elo = u_data.get("elo_rating", settings.DEFAULT_USER_ELO)
-        new_u_elo, _ = war_engine.calculate_elo_change(
-            old_u_elo, opp_elo, winner_id, side_cid
-        )
-        u_history = list(u_data.get("elo_history") or [])
-        u_history.append(build_elo_snapshot(ended_at, new_u_elo, new_u_elo - old_u_elo, war_id))
-        u_ref.update({
-            "elo_rating": new_u_elo,
-            "elo_history": u_history,
-            "wars_participated": u_data.get("wars_participated", 0) + 1,
-            "wars_won": u_data.get("wars_won", 0) + (1 if winner_id == side_cid else 0),
-        })
-
-    war_data["elo_settled"] = True
+    war["contributions"] = sorted(contributions.values(), key=lambda row: (-row["stars"], -row["scoring_bases"], row["name"]))
 
 
 @router.get("/{war_id}", response_model=WarResponse)
-async def get_war(war_id: str):
+async def get_war(
+    war_id: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+):
+    user = await get_current_user(credentials) if credentials else None
+    return _read_war(war_id, user["uid"] if user else None)
+
+
+def _war_membership(war, uid, db):
+    if war["war_id"] == "demo_war":
+        return war["clan_a_id"], "leader", []
+    if not uid:
+        return None, None, []
+    user = db.collection("users").document(uid).get().to_dict() or {}
+    clan_id = user.get("clan_id")
+    if clan_id not in (war["clan_a_id"], war["clan_b_id"]):
+        return None, None, []
+    clan = db.collection("clans").document(clan_id).get().to_dict() or {}
+    members = clan.get("member_uids", [])
+    return (clan_id, user.get("clan_role"), members) if uid in members else (None, None, [])
+
+
+def _archived_rating(db, collection, doc_id, war_id):
+    profile = db.collection(collection).document(doc_id).get().to_dict() or {}
+    snapshot = next((item for item in reversed(profile.get("elo_history") or [])
+                     if item.get("war_id") == war_id), None)
+    if snapshot is None:
+        return None
+    return {"before": snapshot["elo"] - snapshot["delta"], "after": snapshot["elo"], "delta": snapshot["delta"]}
+
+
+def _read_war(war_id: str, uid: str | None = None):
     """Get war status and detail, automatically transitioning state if time expired."""
     ensure_seeded_wars()
     db = get_db()
@@ -465,16 +543,50 @@ async def get_war(war_id: str):
     if not war_doc.exists:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="War not found")
 
-    war_data = war_doc.to_dict()
+    original = war_doc.to_dict()
+    preview, changed = war_engine.update_war_lifecycle(original.copy())
+    updated_data = original
 
-    # Recheck lifecycle transitions
-    updated_data, changed = war_engine.update_war_lifecycle(war_data)
-    if changed:
-        if updated_data.get("status") == WarStatus.ENDED.value:
-            _settle_war_elo(db, updated_data)
-        war_ref.set(updated_data)
+    if changed or (preview["status"] == WarStatus.ENDED and not preview.get("elo_settled")):
+        def advance(read, save):
+            current = read(war_ref).to_dict()
+            if not current:
+                raise HTTPException(404, "War not found")
+            updated, transitioned = war_engine.update_war_lifecycle(current.copy())
+            settled = updated["status"] == WarStatus.ENDED and not updated.get("elo_settled")
+            if settled:
+                _settle_war_elo(db, updated, read, save)
+            if transitioned or settled:
+                save(war_ref, {key: value for key, value in updated.items() if current.get(key) != value})
+            return updated, transitioned
 
-    return WarResponse(**updated_data)
+        updated_data, transitioned = run_atomic(db, advance)
+        if transitioned:
+            publish_war_event(war_id, {"type": "phase_changed", "phase": updated_data["status"]})
+
+    if updated_data["status"] == WarStatus.ENDED and "contributions" not in updated_data:
+        rows = war_engine.war_contributions(updated_data)
+        updated_data["contributions"] = rows
+        updated_data["clan_ratings"] = {}
+        if war_id != "demo_war":
+            for side in ("a", "b"):
+                clan = updated_data[f"clan_{side}_id"]
+                rating = _archived_rating(db, "clans", clan, war_id)
+                if rating:
+                    updated_data["clan_ratings"][clan] = rating
+            for row in rows:
+                row["rating"] = _archived_rating(db, "users", row["uid"], war_id)
+    view = WarResponse(**{**updated_data, "trap_capacity": TRAP_CAPACITY,
+                          "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
+    clan_id, _, _ = _war_membership(updated_data, uid, db)
+    for base in view.problems:
+        if base.assigned_to_clan != clan_id:
+            base.defense_traps = []
+        if base.assigned_to_clan == clan_id or not clan_id:
+            base.assigned_warrior_uid = None
+            base.tag = None
+    view.spells = [spell for spell in view.spells if spell.cast_by_clan == clan_id or spell.spell_type != "recon"]
+    return view
 
 
 # ── Demo Reset Endpoint (Phase 0) ───────────────────────
@@ -486,6 +598,8 @@ async def reset_demo_war(war_id: str):
     Resets all slots of a war back to clean baseline state.
     Re-seeds sample attacks for rehearsal.
     """
+    if war_id != "demo_war":
+        raise HTTPException(403, "Only the training war can be reset")
     ensure_seeded_wars()
     db = get_db()
     war_ref = db.collection("wars").document(war_id)
@@ -531,9 +645,20 @@ async def reset_demo_war(war_id: str):
             },
         ]
 
+    if war_id == "demo_war":
+        now = datetime.now(timezone.utc)
+        war_data.update({
+            "status": WarStatus.BATTLE.value,
+            "battle_start": now.isoformat(),
+            "battle_end": (now + timedelta(hours=3)).isoformat(),
+            "winner_clan_id": None,
+        })
+
     war_data["problems"] = problems
     war_data["attacks"] = sample_attacks
     war_data["spells"] = []
+    war_data["elo_settled"] = False
+    war_data["contributions"] = []
 
     scores = war_engine.compute_war_stars_and_destruction(war_data)
     war_data.update(scores)
@@ -548,94 +673,107 @@ async def reset_demo_war(war_id: str):
     )
 
 
-# ── AI Fuzzer Auto-Traps (Phase 2) ──────────────────────
+def _update_war_tactics(war_id, uid, action):
+    ensure_seeded_wars()
+    db = get_db()
+    ref = db.collection("wars").document(war_id)
+
+    def update(snapshot, save):
+        war = snapshot.to_dict()
+        if not war:
+            raise HTTPException(404, "War not found")
+        clan, role, members = _war_membership(war, uid, db)
+        if not clan:
+            raise HTTPException(403, "Only participating clan members can plan this war")
+        war, _ = war_engine.update_war_lifecycle(war)
+        result = action(war, clan, role, members, db)
+        save(war)
+        return result
+
+    if not hasattr(db, "transaction"):
+        return update(ref.get(), ref.set)
+
+    from firebase_admin import firestore
+
+    @firestore.transactional
+    def write(transaction):
+        return update(ref.get(transaction=transaction), lambda data: transaction.set(ref, data))
+
+    return write(db.transaction())
+
+
+def _tactical_base(war, clan, slot, enemy=False):
+    base = next((base for base in war.get("problems", [])
+                 if base["slot_position"] == slot and (base["assigned_to_clan"] != clan) == enemy), None)
+    if base is None:
+        raise HTTPException(404, "Base not found in that territory")
+    return base
+
+
+def _require_preparation(war):
+    if war["status"] != WarStatus.PREPARATION and war["war_id"] != "demo_war":
+        raise HTTPException(409, "Preparation Day has ended")
+
+
+def _require_officer(role):
+    if role not in ("leader", "elder"):
+        raise HTTPException(403, "Only clan leaders and elders can configure defenses")
 
 
 @router.post("/{war_id}/auto-traps")
-async def synthesize_auto_traps(war_id: str, slot_position: int = 1):
-    """
-    AI Fuzzer: generates 3 adversarial traps using BVA + EP principles
-    and arms them onto the specified base slot.
-    """
-    ensure_seeded_wars()
-    db = get_db()
-    war_ref = db.collection("wars").document(war_id)
-    war_doc = war_ref.get()
-    if not war_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="War not found")
+async def synthesize_auto_traps(
+    war_id: str,
+    slot_position: int = 1,
+    current_user: dict = Depends(get_current_user),
+):
+    def synthesize(war, clan, role, _members, _db):
+        _require_preparation(war)
+        _require_officer(role)
+        base = _tactical_base(war, clan, slot_position)
+        if base["problem_id"] not in PROBLEM_RECIPES:
+            raise HTTPException(422, "This challenge has no verified generated traps. Add a custom case instead.")
+        traps = base.setdefault("defense_traps", [])
+        existing = {trap["input"] for trap in traps}
+        recipes = [recipe for recipe in generate_adversarial_traps(base["problem_id"])
+                   if recipe["input"] not in existing]
+        added = [
+            {**recipe, "trap_id": f"fuzz_{uuid.uuid4().hex[:8]}", "slot_position": slot_position,
+             "created_by": current_user["uid"], "is_hidden": True}
+            for recipe in recipes[:max(0, TRAP_CAPACITY - len(traps))]
+        ]
+        traps.extend(added)
+        return added
 
-    war_data = war_doc.to_dict()
-    problems = war_data.get("problems", [])
-    target_prob = next((p for p in problems if p.get("slot_position") == slot_position), None)
-    if not target_prob and problems:
-        target_prob = problems[0]
-
-    problem_id = target_prob.get("problem_id", "prob_two_sum") if target_prob else "prob_two_sum"
-    traps = generate_adversarial_traps(problem_id, count=3)
-
-    added = []
-    current_traps = target_prob.get("defense_traps", [])
-    for t in traps:
-        trap_obj = {
-            "trap_id": f"fuzz_{uuid.uuid4().hex[:6]}",
-            "trap_name": t["trap_name"],
-            "input": t["input"],
-            "expected_output": t["expected_output"],
-            "slot_position": slot_position,
-            "created_by": "AI Fuzzer (BVA+EP)",
-            "is_hidden": True,
-        }
-        current_traps.append(trap_obj)
-        added.append(trap_obj)
-
-    target_prob["defense_traps"] = current_traps
-    war_ref.set(war_data)
-
-    publish_war_event(war_id, {
-        "type": "traps_synthesized",
-        "slot_position": slot_position,
-        "count": len(added),
-        "timestamp": time.time(),
-    })
-
+    added = _update_war_tactics(war_id, current_user["uid"], synthesize)
     return {"war_id": war_id, "slot_position": slot_position, "traps_added": added}
 
 
-# ── Target Tagging (Phase 6) ────────────────────────────
-
-
 @router.post("/{war_id}/tag-target")
-async def tag_target_slot(war_id: str, payload: TargetTagRequest):
-    """Clan coordination: tag a target slot to assign it to a specific warrior."""
-    ensure_seeded_wars()
-    db = get_db()
-    war_ref = db.collection("wars").document(war_id)
-    war_doc = war_ref.get()
-    if not war_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="War not found")
+async def tag_target_slot(
+    war_id: str, payload: TargetTagRequest, current_user: dict = Depends(get_current_user),
+):
+    uid = current_user["uid"]
 
-    war_data = war_doc.to_dict()
-    problems = war_data.get("problems", [])
-    tagged = False
-    for p in problems:
-        if p.get("slot_position") == payload.slot_position:
-            p["tag"] = payload.assigned_to
-            tagged = True
-            break
+    def assign(war, clan, role, members, db):
+        _require_preparation(war)
+        base = _tactical_base(war, clan, payload.slot_position, enemy=True)
+        assignee = payload.assigned_to
+        if war_id == "demo_war":
+            base["tag"] = assignee
+            return
+        if role not in ("leader", "elder") and (
+            assignee not in (None, uid) or base.get("assigned_warrior_uid") not in (None, uid)
+        ):
+            raise HTTPException(403, "Members can claim or clear only their own targets")
+        if assignee and assignee not in members:
+            raise HTTPException(422, "Select a member of your clan")
+        player = (db.collection("users").document(assignee).get().to_dict() or {}) if assignee else {}
+        base["assigned_warrior_uid"] = assignee
+        base["tag"] = player.get("username", assignee)
 
-    war_ref.set(war_data)
-    publish_war_event(war_id, {
-        "type": "target_tagged",
-        "slot_position": payload.slot_position,
-        "assigned_to": payload.assigned_to,
-        "timestamp": time.time(),
-    })
-    return {
-        "war_id": war_id,
-        "slot_position": payload.slot_position,
-        "assigned_to": payload.assigned_to,
-        "success": tagged,
-    }
+    _update_war_tactics(war_id, uid, assign)
+    return {"war_id": war_id, "slot_position": payload.slot_position,
+            "assigned_to": payload.assigned_to, "success": True}
 
 
 # ── Live War SSE Stream (Phase 7) ───────────────────────
@@ -676,60 +814,50 @@ async def stream_war_events(war_id: str):
 
 @router.post("/{war_id}/defense-traps", response_model=DefenseTrap)
 async def add_defense_trap(
-    war_id: str,
-    payload: DefenseTrapCreate,
-    current_user: dict = Depends(get_current_user),
+    war_id: str, payload: DefenseTrapCreate, current_user: dict = Depends(get_current_user),
 ):
-    """
-    Author a custom defense trap test case for a clan's war slot.
-    Defending clan leaders/elders design edge cases to break attacker solutions.
-    """
-    ensure_seeded_wars()
-    db = get_db()
-    war_ref = db.collection("wars").document(war_id)
-    war_doc = war_ref.get()
-    if not war_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="War not found")
-
-    war_data = war_doc.to_dict()
-    trap_id = f"trap_{uuid.uuid4().hex[:8]}"
-
-    new_trap = DefenseTrap(
-        trap_id=trap_id,
-        trap_name=payload.trap_name,
+    if not payload.trap_name.strip():
+        raise HTTPException(422, "Give the trap a name")
+    trap = DefenseTrap(
+        trap_id=f"trap_{uuid.uuid4().hex[:8]}",
+        trap_name=payload.trap_name.strip(),
         input=payload.input,
         expected_output=payload.expected_output,
         slot_position=payload.slot_position,
-        created_by=current_user.get("uid", "warrior"),
-        is_hidden=True,
+        created_by=current_user["uid"],
     )
 
-    problems = war_data.get("problems", [])
-    matched = False
-    for p in problems:
-        if p.get("slot_position") == payload.slot_position:
-            traps = p.get("defense_traps", [])
-            traps.append(new_trap.model_dump())
-            p["defense_traps"] = traps
-            matched = True
-            break
+    def add(war, clan, role, _members, _db):
+        _require_preparation(war)
+        _require_officer(role)
+        base = _tactical_base(war, clan, payload.slot_position)
+        traps = base.setdefault("defense_traps", [])
+        if len(traps) >= TRAP_CAPACITY:
+            raise HTTPException(409, "This base has reached its defense trap capacity")
+        if any(existing["input"] == trap.input for existing in traps):
+            raise HTTPException(409, "A trap already uses this input")
+        traps.append(trap.model_dump())
 
-    if not matched and problems:
-        traps = problems[0].get("defense_traps", [])
-        traps.append(new_trap.model_dump())
-        problems[0]["defense_traps"] = traps
+    _update_war_tactics(war_id, current_user["uid"], add)
+    return trap
 
-    war_data["problems"] = problems
-    war_ref.set(war_data)
 
-    publish_war_event(war_id, {
-        "type": "trap_armed",
-        "slot_position": payload.slot_position,
-        "trap_name": payload.trap_name,
-        "timestamp": time.time(),
-    })
+@router.delete("/{war_id}/defense-traps/{slot_position}/{trap_id}")
+async def remove_defense_trap(
+    war_id: str, slot_position: int, trap_id: str, current_user: dict = Depends(get_current_user),
+):
+    def remove(war, clan, role, _members, _db):
+        _require_preparation(war)
+        _require_officer(role)
+        base = _tactical_base(war, clan, slot_position)
+        traps = base.get("defense_traps", [])
+        remaining = [trap for trap in traps if trap["trap_id"] != trap_id]
+        if len(remaining) == len(traps):
+            raise HTTPException(404, "Trap not found on this allied base")
+        base["defense_traps"] = remaining
 
-    return new_trap
+    _update_war_tactics(war_id, current_user["uid"], remove)
+    return {"removed": trap_id}
 
 
 # ── Clan Castle Tactical Spells (Phase 4: 5 Spells) ─────
@@ -749,90 +877,88 @@ async def cast_war_spell(
     - "rage": Relaxes 3-star optimal execution time threshold by +25%.
     - "freeze": Neutralizes 1 defending trap on target slot for clan attacks.
     """
-    ensure_seeded_wars()
-    db = get_db()
-    war_ref = db.collection("wars").document(war_id)
-    war_doc = war_ref.get()
-    if not war_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="War not found")
-
-    war_data = war_doc.to_dict()
-    uid = current_user.get("uid", "warrior")
-    u_doc = db.collection("users").document(uid).get()
-    caller_clan_id = u_doc.to_dict().get("clan_id") if u_doc.exists else war_data.get("clan_a_id")
-
-    spell_id = f"spell_{uuid.uuid4().hex[:8]}"
     spell_type = payload.spell_type.lower().strip()
     target_slot = payload.target_slot
+    effects = {
+        "time_warp": ("Execution time limit extended by 500 ms.", {"extra_time_ms": 500}),
+        "defensive_wall": ("Attackers need 60% of tests for the first star.", {"required_star_pct": 0.60}),
+        "rage": ("Third-star time threshold increased by 25%.", {"speed_boost_pct": 25}),
+        "freeze": ("One defending trap is neutralized.", {"traps_neutralized": 1}),
+    }
+    if spell_type != "recon" and spell_type not in effects:
+        raise HTTPException(400, "Unknown spell")
 
-    effect_summary = ""
-    revealed_data = None
+    def cast(war, clan, role, _members, _db):
+        if war["status"] not in (WarStatus.PREPARATION, WarStatus.BATTLE):
+            raise HTTPException(409, "This war is no longer accepting spells")
+        if spell_type == "defensive_wall":
+            _require_officer(role)
+        spells = war.setdefault("spells", [])
+        base = _tactical_base(war, clan, target_slot, enemy=spell_type != "defensive_wall")
+        existing = next((spell for spell in spells if spell["cast_by_clan"] == clan
+                         and spell["spell_type"] == spell_type and spell["target_slot"] == target_slot), None)
+        if existing:
+            return WarSpell(**existing), False
+        if spell_type == "recon":
+            trap = next(iter(base.get("defense_traps", [])), None)
+            summary = "Recon revealed one defense trap." if trap else "Recon found no traps at the time of the scan."
+            data = {field: trap[field] for field in ("trap_name", "input", "expected_output")} if trap else None
+        else:
+            summary, data = effects[spell_type]
 
-    if spell_type == "recon":
-        for prob in war_data.get("problems", []):
-            if prob.get("slot_position") == target_slot and prob.get("assigned_to_clan") != caller_clan_id:
-                traps = prob.get("defense_traps", [])
-                if traps:
-                    trap = traps[0]
-                    trap["is_hidden"] = False
-                    effect_summary = f"Recon Spell Unveiled: Enemy has armed '{trap.get('trap_name', 'Trap')}'! Input: '{trap.get('input')}' -> Expected: '{trap.get('expected_output')}'."
-                    revealed_data = {
-                        "trap_name": trap.get("trap_name"),
-                        "input": trap.get("input"),
-                        "expected_output": trap.get("expected_output"),
-                    }
-                else:
-                    effect_summary = "Recon Spell Completed: Target base has no defense traps armed."
-                break
-        if not effect_summary:
-            effect_summary = "Recon Spell Scanned base: No enemy traps detected on this slot."
-
-    elif spell_type == "time_warp":
-        effect_summary = "Time Warp Activated: Sandboxed compiler execution limit extended by +500ms for your clan's attacks on this slot!"
-        revealed_data = {"extra_time_ms": 500}
-
-    elif spell_type == "defensive_wall":
-        effect_summary = "Defensive Wall Fortified: Enemy attackers now require 60% test case pass rate to earn the first star on this base!"
-        revealed_data = {"required_star_pct": 0.60}
-
-    elif spell_type == "rage":
-        effect_summary = "Rage Spell Unleashed: Compiler evaluation speed threshold relaxed by +25% on this slot!"
-        revealed_data = {"speed_boost_pct": 25}
-
-    elif spell_type == "freeze":
-        effect_summary = "Freeze Spell Cast: Defending base's secret trap is neutralized for your clan's attacks on this slot!"
-        revealed_data = {"traps_neutralized": 1}
-
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown spell type '{payload.spell_type}'. Supported: recon, time_warp, defensive_wall, rage, freeze",
+        spell = WarSpell(
+            spell_id=f"spell_{uuid.uuid4().hex[:8]}",
+            spell_type=spell_type, cast_by_clan=clan, target_slot=target_slot,
+            effect_summary=summary, revealed_data=data, created_at=datetime.now(timezone.utc),
         )
+        spells.append(spell.model_dump())
+        return spell, True
 
-    new_spell = WarSpell(
-        spell_id=spell_id,
-        spell_type=spell_type,
-        cast_by_clan=caller_clan_id or "clan_alpha",
-        target_slot=target_slot,
-        effect_summary=effect_summary,
-        revealed_data=revealed_data,
-        created_at=datetime.now(timezone.utc),
-    )
+    result, created = _update_war_tactics(war_id, current_user["uid"], cast)
+    if created and spell_type != "recon":
+        publish_war_event(war_id, {"type": "spell_cast", "spell_type": spell_type,
+                                  "target_slot": target_slot, "timestamp": time.time()})
+    return result
 
-    spells = war_data.get("spells", [])
-    spells.append(new_spell.model_dump())
-    war_data["spells"] = spells
-    war_ref.set(war_data)
 
-    publish_war_event(war_id, {
-        "type": "spell_cast",
-        "spell_type": spell_type,
-        "target_slot": target_slot,
-        "effect": effect_summary,
-        "timestamp": time.time(),
-    })
+@router.websocket("/{war_id}/clan-comms")
+async def clan_comms(war_id: str, websocket: WebSocket):
+    """Authenticate before joining a clan-only channel within the war."""
+    await websocket.accept()
+    room = None
+    try:
+        auth = await asyncio.wait_for(websocket.receive_json(), timeout=8)
+        token = auth.get("token") if isinstance(auth, dict) else None
+        if not isinstance(token, str) or not token:
+            await websocket.close(code=1008)
+            return
+        user = await get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token))
+        db = get_db()
+        war = db.collection("wars").document(war_id).get().to_dict()
+        clan, _, _ = _war_membership(war, user["uid"], db) if war and war_id != "demo_war" else (None, None, [])
+        if not clan:
+            await websocket.close(code=1008)
+            return
 
-    return new_spell
+        room = f"{war_id}:{clan}"
+        profile = db.collection("users").document(user["uid"]).get().to_dict() or {}
+        await clan_chat.connect(room, websocket, accept=False)
+        await websocket.send_json({"type": "connected"})
+        while True:
+            data = await websocket.receive_json()
+            text = data.get("text") if isinstance(data, dict) else None
+            if isinstance(text, str) and text.strip():
+                await clan_chat.broadcast(room, {
+                    "type": "chat", "id": uuid.uuid4().hex, "sender": profile.get("username") or "Warrior",
+                    "uid": user["uid"], "text": text.strip()[:200],
+                    "ts": int(time.time() * 1000),
+                })
+    except (WebSocketDisconnect, asyncio.TimeoutError, HTTPException, ValueError):
+        if websocket.application_state.name == "CONNECTED" and websocket.client_state.name == "CONNECTED":
+            await websocket.close(code=1008)
+    finally:
+        if room:
+            clan_chat.disconnect(room, websocket)
 
 
 # ── WebSocket Bidirectional War Chat ───────────────────────────────────

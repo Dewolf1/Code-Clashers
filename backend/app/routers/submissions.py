@@ -14,10 +14,13 @@ import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+from app.config import settings
 from app.models.schemas import (
     CustomRunRequest,
     CustomRunResponse,
     IntegrityReport,
+    PracticeProgress,
+    PracticeProgressEntry,
     ProfileRequest,
     SubmissionCreate,
     SubmissionResponse,
@@ -25,12 +28,12 @@ from app.models.schemas import (
     TestResult,
 )
 from app.services.anti_cheat import anti_cheat_service
-from app.services.elo import ensure_user_profile
+from app.services.elo import build_default_user_profile
 from app.services.judge0 import judge0_client
 from app.services.profiler import profile_solution
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user
-from app.utils.firebase_admin import get_db
+from app.utils.firebase_admin import get_db, run_atomic
 from app.utils.rate_limiter import run_limiter, submit_limiter
 
 router = APIRouter()
@@ -254,6 +257,7 @@ def _run_subprocess_test(
             return TestResult(
                 test_case_index=idx,
                 passed=passed,
+                verdict=SubmissionStatus.ACCEPTED if passed else SubmissionStatus.WRONG_ANSWER,
                 actual_output=actual,
                 time_ms=duration_ms,
                 memory_kb=1024,
@@ -271,6 +275,7 @@ def _run_subprocess_test(
             return TestResult(
                 test_case_index=idx,
                 passed=False,
+                verdict=SubmissionStatus.MLE if proc.returncode == -9 else SubmissionStatus.RUNTIME_ERROR,
                 actual_output=actual,
                 time_ms=duration_ms,
                 memory_kb=1024,
@@ -281,6 +286,7 @@ def _run_subprocess_test(
         return TestResult(
             test_case_index=idx,
             passed=False,
+            verdict=SubmissionStatus.TLE,
             actual_output=f"Time Limit Exceeded (>{int(timeout_s * 1000)}ms)",
             time_ms=duration_ms,
             memory_kb=1024,
@@ -290,6 +296,7 @@ def _run_subprocess_test(
         return TestResult(
             test_case_index=idx,
             passed=False,
+            verdict=SubmissionStatus.RUNTIME_ERROR,
             actual_output=str(exc),
             time_ms=duration_ms,
             memory_kb=1024,
@@ -324,21 +331,28 @@ async def execute_in_sandbox(
         )
         tokens = [item["token"] for item in batch_res if "token" in item]
 
-        if tokens:
+        if len(tokens) == len(test_cases):
             for _ in range(10):
                 await asyncio.sleep(0.4)
                 poll_res = await judge0_client.get_batch(tokens)
-                if all(sub.get("status", {}).get("id", 1) > 2 for sub in poll_res):
+                if len(poll_res) == len(test_cases) and all(2 < sub.get("status", {}).get("id", 1) <= 12 for sub in poll_res):
                     for idx, sub in enumerate(poll_res):
                         status_id = sub.get("status", {}).get("id", 3)
                         passed = status_id == 3
-                        actual_out = (sub.get("stdout") or sub.get("stderr") or sub.get("compile_output") or "").strip()
+                        verdict = {
+                            3: SubmissionStatus.ACCEPTED, 4: SubmissionStatus.WRONG_ANSWER,
+                            5: SubmissionStatus.TLE, 6: SubmissionStatus.COMPILATION_ERROR,
+                        }.get(status_id, SubmissionStatus.RUNTIME_ERROR)
+                        actual_out = (sub.get("compile_output") or sub.get("stderr") or sub.get("stdout") or "").strip()
+                        if verdict in (SubmissionStatus.ACCEPTED, SubmissionStatus.WRONG_ANSWER):
+                            actual_out = (sub.get("stdout") or "").strip()
                         time_s = float(sub.get("time") or 0.0)
                         mem_kb = int(sub.get("memory") or 0)
                         dur_ms = int(time_s * 1000)
                         results.append(TestResult(
                             test_case_index=idx,
                             passed=passed,
+                            verdict=verdict,
                             actual_output=actual_out,
                             time_ms=dur_ms,
                             memory_kb=mem_kb,
@@ -372,6 +386,7 @@ async def execute_in_sandbox(
                     results.append(TestResult(
                         test_case_index=idx,
                         passed=False,
+                        verdict=SubmissionStatus.COMPILATION_ERROR,
                         actual_output=f"Compilation Error:\n{compile_err}",
                         time_ms=0,
                         memory_kb=0,
@@ -407,6 +422,7 @@ async def execute_in_sandbox(
                     results.append(TestResult(
                         test_case_index=idx,
                         passed=False,
+                        verdict=SubmissionStatus.COMPILATION_ERROR,
                         actual_output=f"Compilation Error:\n{compile_err}",
                         time_ms=0,
                         memory_kb=0,
@@ -463,17 +479,32 @@ async def execute_in_sandbox(
             if os.path.exists(js_file):
                 os.remove(js_file)
 
-    # Fallback for unrecognized language
-    for idx, tc in enumerate(test_cases):
-        exp = tc.get("expected_output", "").strip()
-        results.append(TestResult(
-            test_case_index=idx,
-            passed=True,
-            actual_output=exp,
-            time_ms=10,
-            memory_kb=1024,
-        ))
-    return results, 10 * len(test_cases), total_mem
+    raise HTTPException(422, "No verified runner is available for this language")
+
+
+def resolve_war_target(war, user, uid, payload):
+    """Resolve the selected enemy slot and check the current attack allowance."""
+    war, _ = war_engine.update_war_lifecycle(war)
+    if war["status"] != "battle":
+        raise HTTPException(409, "This war is not accepting attacks")
+    clan = war["clan_a_id"] if payload.war_id == "demo_war" else user.get("clan_id")
+    if clan not in (war["clan_a_id"], war["clan_b_id"]):
+        raise HTTPException(403, "Only participating clan members can attack")
+    used = sum(attack["attacker_uid"] == uid for attack in war.get("attacks", []))
+    if used >= settings.MAX_ATTACKS_PER_MEMBER:
+        raise HTTPException(409, "You have used all of your attacks")
+    target = next(
+        (
+            base for base in war.get("problems", [])
+            if base["assigned_to_clan"] != clan
+            and (payload.target_slot is None or base["slot_position"] == payload.target_slot)
+            and base["problem_id"] == payload.problem_id
+        ),
+        None,
+    )
+    if target is None:
+        raise HTTPException(404, "The selected enemy base is unavailable")
+    return clan, target
 
 
 @router.post("", response_model=SubmissionResponse, status_code=status.HTTP_201_CREATED)
@@ -493,62 +524,64 @@ async def submit_code(
     from app.routers.problems import ensure_seeded_problems
     ensure_seeded_problems()
 
+    if payload.duel_id:
+        from app.routers.duels import check_game, record_duel, signal
+        if payload.war_id:
+            raise HTTPException(400, "Choose one match")
+        check_game(db.collection("duels").document(payload.duel_id).get().to_dict(), uid, payload.problem_id)
     prob_doc = db.collection("problems").document(payload.problem_id).get()
     if not prob_doc.exists:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
     prob_data = prob_doc.to_dict()
     test_cases = list(prob_data.get("test_cases", []))
+    if not test_cases:
+        raise HTTPException(409, "This challenge does not have judge cases yet")
     time_limit_ms = prob_data.get("time_limit_ms", 2000)
     memory_limit_kb = prob_data.get("memory_limit_kb", 262144)
 
     min_star_pct = 0.50
     rage_active = False
+    war_stars_added = None
 
     # If this is a clan war attack, inject defense traps & tactical spells
     if payload.war_id:
         from app.routers.wars import ensure_seeded_wars
         ensure_seeded_wars()
         war_doc = db.collection("wars").document(payload.war_id).get()
-        if war_doc.exists:
-            war_data = war_doc.to_dict()
-            u_doc = db.collection("users").document(uid).get()
-            u_clan_id = u_doc.to_dict().get("clan_id") if u_doc.exists else None
+        if not war_doc.exists:
+            raise HTTPException(404, "War not found")
+        war_data = war_doc.to_dict()
+        user = db.collection("users").document(uid).get().to_dict() or {}
+        u_clan_id, target = resolve_war_target(war_data, user, uid, payload)
+        target_slot = target["slot_position"]
+        traps_to_inject = list(target.get("defense_traps", []))
 
-            target_slot = 1
-            traps_to_inject = []
-            for p in war_data.get("problems", []):
-                if p.get("problem_id") == payload.problem_id:
-                    target_slot = p.get("slot_position", 1)
-                    traps_to_inject = list(p.get("defense_traps", []))
+        freeze_active = False
+        for spell in war_data.get("spells", []):
+            if spell.get("target_slot") != target_slot:
+                continue
+            stype = spell.get("spell_type")
+            own_spell = spell.get("cast_by_clan") == u_clan_id
+            if stype == "defensive_wall" and not own_spell:
+                min_star_pct = 0.60
+            elif stype == "time_warp" and own_spell:
+                time_limit_ms += 500
+            elif stype == "rage" and own_spell:
+                rage_active = True
+            elif stype == "freeze" and own_spell:
+                freeze_active = True
 
-            # Tactical Spells: Time Warp, Defensive Wall, Rage, Freeze
-            freeze_active = False
-            for spell in war_data.get("spells", []):
-                if spell.get("target_slot") == target_slot:
-                    stype = spell.get("spell_type")
-                    cast_clan = spell.get("cast_by_clan")
+        if freeze_active:
+            traps_to_inject = traps_to_inject[1:]
 
-                    if stype == "time_warp":
-                        time_limit_ms += 500
-                    elif stype == "defensive_wall" and cast_clan != u_clan_id:
-                        min_star_pct = 0.60
-                    elif stype == "rage":
-                        rage_active = True
-                        time_limit_ms = int(time_limit_ms * 1.25)
-                    elif stype == "freeze":
-                        freeze_active = True
-
-            if freeze_active and traps_to_inject:
-                traps_to_inject = traps_to_inject[1:]  # Neutralize first trap
-
-            for trap in traps_to_inject:
-                test_cases.append({
-                    "input": trap["input"],
-                    "expected_output": trap["expected_output"],
-                    "is_hidden": True,
-                    "trap_name": trap.get("trap_name", "Defense Trap"),
-                })
+        for trap in traps_to_inject:
+            test_cases.append({
+                "input": trap["input"],
+                "expected_output": trap["expected_output"],
+                "is_hidden": True,
+                "trap_name": trap.get("trap_name", "Defense Trap"),
+            })
 
     # Execute tests
     test_results, total_time, total_mem = await execute_in_sandbox(
@@ -562,32 +595,29 @@ async def submit_code(
     passed_count = sum(1 for tr in test_results if tr.passed)
     total_count = len(test_cases)
 
-    # Precise status classification
-    is_compile_err = any("compilation error" in (tr.actual_output or "").lower() for tr in test_results)
-    is_tle = any("time limit exceeded" in (tr.actual_output or "").lower() for tr in test_results)
-    is_mle = any("memory limit exceeded" in (tr.actual_output or "").lower() for tr in test_results)
-    has_runtime_err = any(
-        (
-            "traceback" in (tr.actual_output or "").lower()
-            or "error" in (tr.actual_output or "").lower()
-            or "exception" in (tr.actual_output or "").lower()
-        )
-        for tr in test_results
-        if not tr.passed
-    )
-
     if passed_count == total_count and total_count > 0:
         status_enum = SubmissionStatus.ACCEPTED
-    elif is_compile_err:
-        status_enum = SubmissionStatus.COMPILATION_ERROR
-    elif is_tle:
-        status_enum = SubmissionStatus.TLE
-    elif is_mle:
-        status_enum = SubmissionStatus.MLE
-    elif has_runtime_err:
-        status_enum = SubmissionStatus.RUNTIME_ERROR
     else:
-        status_enum = SubmissionStatus.WRONG_ANSWER
+        verdicts = {result.verdict for result in test_results}
+        status_enum = next((verdict for verdict in (
+            SubmissionStatus.COMPILATION_ERROR, SubmissionStatus.TLE,
+            SubmissionStatus.MLE, SubmissionStatus.RUNTIME_ERROR,
+        ) if verdict in verdicts), SubmissionStatus.WRONG_ANSWER)
+
+    diagnostic = None
+    if not payload.war_id:
+        if status_enum == SubmissionStatus.COMPILATION_ERROR:
+            diagnostic = next((tr.actual_output[:4000] for tr in test_results
+                               if tr.verdict == SubmissionStatus.COMPILATION_ERROR and tr.actual_output), None)
+        for result in test_results:
+            case = test_cases[result.test_case_index]
+            result.is_hidden = bool(case.get("is_hidden"))
+            if result.is_hidden:
+                result.actual_output = ""
+            else:
+                result.input = case["input"][:4000]
+                result.expected_output = case["expected_output"][:4000]
+                result.actual_output = result.actual_output[:4000]
 
     stars_earned, destruction_pct = war_engine.calculate_stars_and_destruction(
         passed_count=passed_count,
@@ -601,11 +631,13 @@ async def submit_code(
     sub_id = f"sub_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc)
 
+    third_star_time_ms = round(time_limit_ms * (0.50 if rage_active else 0.40), 2)
     submission_record = {
         "submission_id": sub_id,
         "user_uid": uid,
         "problem_id": payload.problem_id,
         "war_id": payload.war_id,
+        "duel_id": payload.duel_id,
         "language": payload.language,
         "source_code": payload.source_code,
         "status": status_enum.value,
@@ -615,74 +647,73 @@ async def submit_code(
         "total_time_ms": total_time,
         "total_memory_kb": total_mem,
         "submitted_at": now.isoformat(),
+        "diagnostic": diagnostic,
     }
 
-    db.collection("submissions").document(sub_id).set(submission_record)
-
-    # Upsert user profile if absent and update problem solve count and stars
-    user_ref, u_data = ensure_user_profile(db, uid, current_user)
-    user_ref.update({
-        "problems_solved": u_data.get("problems_solved", 0) + (1 if status_enum == SubmissionStatus.ACCEPTED else 0),
-        "total_stars": u_data.get("total_stars", 0) + stars_earned,
-    })
-
-    # If this submission is part of a Clan War, record the attack
-    if payload.war_id:
-        from app.routers.wars import ensure_seeded_wars, publish_war_event
-        ensure_seeded_wars()
-
-        war_ref = db.collection("wars").document(payload.war_id)
-        war_doc = war_ref.get()
-        if war_doc.exists:
-            war_data = war_doc.to_dict()
-            u_clan_id = u_data.get("clan_id") if u_doc.exists else None
-
-            slot_pos = 1
-            for p in war_data.get("problems", []):
-                if p.get("problem_id") == payload.problem_id:
-                    slot_pos = p.get("slot_position", 1)
-                    break
-
-            attack_entry = {
-                "attacker_uid": uid,
-                "attacker_clan_id": u_clan_id or war_data.get("clan_a_id", "clan_alpha"),
-                "problem_id": payload.problem_id,
-                "target_position": slot_pos,
-                "stars_earned": stars_earned,
-                "destruction_pct": destruction_pct,
-                "time_taken_ms": total_time,
-                "submission_id": sub_id,
-                "submitted_at": now.isoformat(),
-            }
-
-            attacks = war_data.get("attacks", [])
-            attacks.append(attack_entry)
-            war_data["attacks"] = attacks
-
-            # Recalculate stars and destruction
-            scores = war_engine.compute_war_stars_and_destruction(war_data)
-            war_data.update(scores)
-            war_ref.set(war_data)
-
-            # Broadcast real-time SSE event
-            publish_war_event(payload.war_id, {
-                "type": "attack_result",
-                "attacker": uid,
-                "stars": stars_earned,
-                "destruction_pct": destruction_pct,
-                "slot": slot_pos,
-                "timestamp": time.time(),
-            })
-
-    # Evaluate AI RAG Plagiarism & Keystroke Telemetry
+    # Compute the evaluation before committing the attack and submission together.
     telemetry_dict = payload.telemetry.model_dump() if payload.telemetry else {}
-    integrity_data = anti_cheat_service.evaluate_submission(
+    integrity_report = IntegrityReport(**anti_cheat_service.evaluate_submission(
         problem_id=payload.problem_id,
         source_code=payload.source_code,
         language=payload.language,
         telemetry=telemetry_dict,
-    )
-    integrity_report = IntegrityReport(**integrity_data)
+    ))
+
+    def record(read, save):
+        user_ref = db.collection("users").document(uid)
+        profile = read(user_ref).to_dict() or build_default_user_profile(
+            uid, current_user.get("name"), current_user.get("email", ""),
+        )
+        attack_entry = None
+        if payload.war_id:
+            war_ref = db.collection("wars").document(payload.war_id)
+            war = read(war_ref).to_dict()
+            if not war:
+                raise HTTPException(404, "War not found")
+            clan_id, target = resolve_war_target(war, profile, uid, payload)
+            previous = war_engine.compute_war_stars_and_destruction(war)
+            score_key = "clan_a_stars" if clan_id == war["clan_a_id"] else "clan_b_stars"
+            attack_entry = {
+                "attacker_uid": uid, "attacker_name": profile.get("username") or uid,
+                "attacker_clan_id": clan_id, "problem_id": payload.problem_id,
+                "target_position": target["slot_position"], "stars_earned": stars_earned,
+                "destruction_pct": destruction_pct, "time_taken_ms": total_time,
+                "submission_id": sub_id, "submitted_at": now.isoformat(),
+            }
+            war["attacks"] = [*war.get("attacks", []), attack_entry]
+            scores = war_engine.compute_war_stars_and_destruction(war)
+            attack_entry["war_stars_added"] = scores[score_key] - previous[score_key]
+            save(war_ref, {**scores, "attacks": war["attacks"]})
+
+        participants = []
+        if payload.duel_id:
+            participants = record_duel(db, read, save, uid, payload, passed_count,
+                                       status_enum == SubmissionStatus.ACCEPTED, sub_id)
+        elif not payload.war_id and status_enum == SubmissionStatus.ACCEPTED:
+            from app.routers.tournaments import record_sprint
+            record_sprint(db, read, save, uid, payload.problem_id)
+
+        added = attack_entry["war_stars_added"] if attack_entry else None
+        save(db.collection("submissions").document(sub_id), {
+            **submission_record, "war_stars_added": added, "third_star_time_ms": third_star_time_ms,
+            "integrity": integrity_report.model_dump(),
+        })
+        save(user_ref, {
+            **profile,
+            "problems_solved": profile.get("problems_solved", 0) + int(status_enum == SubmissionStatus.ACCEPTED),
+            "total_stars": profile.get("total_stars", 0) + stars_earned,
+        })
+        return attack_entry, participants
+
+    attack_entry, participants = run_atomic(db, record)
+    if participants:
+        signal(*participants)
+    if attack_entry:
+        from app.routers.wars import publish_war_event
+
+        war_stars_added = attack_entry["war_stars_added"]
+        publish_war_event(payload.war_id, {"type": "attack_result", "slot": attack_entry["target_position"],
+                                          "stars": stars_earned, "timestamp": time.time()})
 
     return SubmissionResponse(
         submission_id=sub_id,
@@ -698,14 +729,62 @@ async def submit_code(
         total_memory_kb=total_mem,
         submitted_at=now,
         integrity=integrity_report,
+        war_stars_added=war_stars_added,
+        third_star_time_ms=third_star_time_ms,
+        diagnostic=diagnostic,
+    )
+
+
+def _practice_result(record):
+    # Historical attempts did not store visibility. Keep their verdicts and omit case data.
+    result = SubmissionResponse(**record)
+    for case in result.test_results:
+        if case.is_hidden is not False:
+            case.actual_output = ""
+            case.input = None
+            case.expected_output = None
+    return result
+
+
+@router.get("/practice", response_model=PracticeProgress)
+async def get_practice_progress(
+    problem_id: str | None = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """Summarize recorded practice submissions for the authenticated player."""
+    db = get_db()
+    query = db.collection("submissions").where("user_uid", "==", current_user["uid"])
+    progress = {}
+    latest = {}
+    for doc in query.stream():
+        record = doc.to_dict()
+        pid = record.get("problem_id")
+        if not pid or record.get("war_id") or record.get("duel_id") or (problem_id and pid != problem_id):
+            continue
+        entry = progress.setdefault(pid, PracticeProgressEntry(problem_id=pid))
+        entry.attempts += 1
+        entry.solved = entry.solved or record["status"] == SubmissionStatus.ACCEPTED
+        previous = latest.get(pid)
+        if previous is None or str(record.get("submitted_at") or "") > str(previous.get("submitted_at") or ""):
+            latest[pid] = record
+            entry.last_status = SubmissionStatus(record["status"])
+            stamp = record.get("submitted_at")
+            entry.last_submitted_at = datetime.fromisoformat(stamp) if isinstance(stamp, str) else stamp
+
+    return PracticeProgress(
+        entries=list(progress.values()),
+        latest_result=_practice_result(latest[problem_id]) if problem_id in latest else None,
     )
 
 
 @router.get("/{submission_id}", response_model=SubmissionResponse)
-async def get_submission(submission_id: str):
+async def get_submission(submission_id: str, current_user: dict = Depends(get_current_user)):
     """Retrieve details of a specific submission."""
     db = get_db()
     doc = db.collection("submissions").document(submission_id).get()
     if not doc.exists:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submission not found")
-    return SubmissionResponse(**doc.to_dict())
+    record = doc.to_dict()
+    if record.get("user_uid") != current_user["uid"]:
+        raise HTTPException(404, "Submission not found")
+    return SubmissionResponse(**record) if record.get("war_id") else _practice_result(record)
