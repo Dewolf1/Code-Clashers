@@ -149,6 +149,24 @@ int main() {
     return 0;
 }
 `,
+  go: `package main
+
+import (
+    "bufio"
+    "fmt"
+    "os"
+)
+
+func main() {
+    in := bufio.NewScanner(os.Stdin)
+    out := bufio.NewWriter(os.Stdout)
+    defer out.Flush()
+    for in.Scan() {
+        // Replace this echo with your solution.
+        fmt.Fprintln(out, in.Text())
+    }
+}
+`,
   java: `// Java Solution
 import java.util.*;
 import java.io.*;
@@ -182,6 +200,7 @@ const LANG_LABELS = {
   javascript: "JavaScript (Node.js)",
   cpp: "C++ (GCC 17)",
   java: "Java 21",
+  go: "Go",
 };
 
 function RadarLoader({ label = "Compiling & executing solution..." }) {
@@ -539,10 +558,25 @@ export default function CodeEditor({
 
   const handleInjectFastIO = () => {
     sounds.playClick();
+    if (language === "go") {
+      if (!code.trim()) return updateCode(GENERIC_STARTERS.go);
+      if (code.includes("bufio.") || !/func\s+main\s*\(\s*\)\s*\{/.test(code)) return;
+      const imports = ["bufio", "os"].filter(name => !code.includes(`"${name}"`))
+        .map(name => `import "${name}"`).join("\n");
+      updateCode(code.replace(/package\s+main/, `$&\n${imports}`)
+        .replace(/func\s+main\s*\(\s*\)\s*\{/, `$&
+    in := bufio.NewScanner(os.Stdin)
+    _ = in
+    out := bufio.NewWriter(os.Stdout)
+    defer out.Flush()
+`));
+      return;
+    }
     const snippets = {
       python: `import sys\ninput = sys.stdin.readline\nsys.setrecursionlimit(200000)\n\n`,
       javascript: `const lines = require('fs').readFileSync(0, 'utf-8').trim().split('\\n');\nlet ptr = 0;\nconst readline = () => lines[ptr++];\n\n`,
       cpp: `#include <bits/stdc++.h>\nusing namespace std;\n// Fast I/O enabled\n`,
+
       java: `import java.io.*;\nimport java.util.*;\n// Fast I/O with BufferedReader\n`,
     };
     const snippet = snippets[language] || snippets.python;
