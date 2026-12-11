@@ -1,0 +1,84 @@
+import React from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import CodeEditor from "@/components/CodeEditor";
+import { api } from "@/lib/api";
+
+vi.mock("@monaco-editor/react", () => ({
+  default: ({ value, onChange }) =>
+    <textarea aria-label="Solution code" value={value} onChange={(event) => onChange(event.target.value)} />,
+}));
+
+const problem = {
+  problem_id: "prob_valid_palindrome",
+  examples: [{ input: "rotor", output: "true" }],
+};
+const output = { status: "success", output: "true", duration_ms: 5 };
+const profile = { status: "error", error: "Benchmark fixture error" };
+const button = (name) => screen.getByRole("button", { name });
+
+beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  delete HTMLElement.prototype.scrollIntoView;
+  vi.restoreAllMocks();
+});
+
+it("clears a sample result and a benchmark report when the code is edited", async () => {
+  vi.spyOn(api, "customRun").mockResolvedValue(output);
+  vi.spyOn(api, "profileCode").mockResolvedValue(profile);
+  render(<CodeEditor problem={problem} />);
+  const user = userEvent.setup();
+
+  await user.click(button("Run sample"));
+  await screen.findByText("Sample passed");
+  await user.click(button("Complexity Profiler"));
+  await user.click(button(/Run Big-O Benchmark/));
+  await screen.findByText(profile.error);
+
+  await user.type(screen.getByLabelText("Solution code"), "x");
+  expect(screen.queryByText(profile.error)).toBeNull();
+  await user.click(button("Run Output"));
+  expect(screen.queryByText("Sample passed")).toBeNull();
+});
+
+it("ignores an old response after switching languages while a new run is pending", async () => {
+  let finishOldRun;
+  let finishNewRun;
+  const run = vi.spyOn(api, "customRun")
+    .mockReturnValueOnce(new Promise((resolve) => { finishOldRun = resolve; }))
+    .mockReturnValueOnce(new Promise((resolve) => { finishNewRun = resolve; }));
+  render(<CodeEditor problem={problem} />);
+  const user = userEvent.setup();
+
+  await user.click(button("Run sample"));
+  await user.selectOptions(screen.getByLabelText("Language"), "javascript");
+  await user.click(button("Run sample"));
+  expect(run.mock.calls.map(([payload]) => payload.language)).toEqual(["python", "javascript"]);
+  await act(async () => finishOldRun({ ...output, output: "outdated" }));
+  expect(screen.queryByText("outdated")).toBeNull();
+  expect(button("Running...").disabled).toBe(true);
+  await act(async () => finishNewRun(output));
+  await screen.findByText("Sample passed");
+});
+
+it("clears sandbox output when custom input changes and keeps the benchmark", async () => {
+  vi.spyOn(api, "customRun").mockResolvedValue(output);
+  vi.spyOn(api, "profileCode").mockResolvedValue(profile);
+  render(<CodeEditor problem={problem} />);
+  const user = userEvent.setup();
+
+  await user.click(button("Complexity Profiler"));
+  await user.click(button(/Run Big-O Benchmark/));
+  await screen.findByText(profile.error);
+  await user.click(button("Run sample"));
+  await screen.findByText("Sample passed");
+  await user.clear(screen.getByLabelText("Custom standard input"));
+  expect(screen.queryByText("Sample passed")).toBeNull();
+  await user.click(button("Complexity Profiler"));
+  screen.getByText(profile.error);
+});

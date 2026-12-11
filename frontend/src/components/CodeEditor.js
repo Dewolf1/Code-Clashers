@@ -482,15 +482,35 @@ export default function CodeEditor({
   // Custom Input Sandbox State
   const defaultSampleInput = problem?.examples?.[0]?.input ?? "";
   const [customInput, setCustomInput] = useState(defaultSampleInput);
-  useEffect(() => {
-    setCustomInput(problem?.examples?.[0]?.input ?? "");
-  }, [problemId]);
   const [customRunResult, setCustomRunResult] = useState(null);
   const [isRunningCustom, setIsRunningCustom] = useState(false);
+  const customRevision = useRef(0);
 
-  // Big-O Complexity Profiler State
   const [isProfiling, setIsProfiling] = useState(false);
   const [profileResult, setProfileResult] = useState(null);
+  const profileRevision = useRef(0);
+
+  function invalidateCustomRun() {
+    customRevision.current += 1;
+    setCustomRunResult(null);
+    setIsRunningCustom(false);
+  }
+
+  function invalidateRuns() {
+    invalidateCustomRun();
+    profileRevision.current += 1;
+    setProfileResult(null);
+    setIsProfiling(false);
+  }
+
+  useEffect(() => {
+    setCustomInput(defaultSampleInput);
+    invalidateRuns();
+    return () => {
+      customRevision.current += 1;
+      profileRevision.current += 1;
+    };
+  }, [problemId, defaultSampleInput, problem?.time_limit_ms]);
 
   // Keystroke dynamics tracking for AI anti-cheat telemetry
   const typingStartRef = useRef(0);
@@ -534,6 +554,8 @@ export default function CodeEditor({
   }, [submissionResult, warId]);
 
   const handleLanguageChange = (newLang) => {
+    if (newLang === language) return;
+    invalidateRuns();
     sounds.playClick();
     setLanguage(newLang);
     setNotice(readDraft(draftKey, newLang) != null ? "Draft restored" : "");
@@ -546,6 +568,8 @@ export default function CodeEditor({
   };
 
   const updateCode = (value) => {
+    if (value === code) return;
+    invalidateRuns();
     setCode(value);
     try {
       if (draftKey) {
@@ -613,6 +637,7 @@ export default function CodeEditor({
   });
 
   const handleRunCustomSandbox = async (sample) => {
+    const revision = ++customRevision.current;
     setIsRunningCustom(true);
     setCustomRunResult(null);
     sounds.playClick();
@@ -624,6 +649,7 @@ export default function CodeEditor({
         custom_input: sample?.input ?? customInput,
         time_limit_ms: problem?.time_limit_ms || 2000,
       });
+      if (revision !== customRevision.current) return;
       const samplePassed = sample && res.status === "success" && res.output.trim() === sample.output.trim();
       setCustomRunResult(sample ? { ...res, samplePassed, sampleExpected: sample.output } : res);
       if (res.status === "success" && !res.error && (!sample || samplePassed)) {
@@ -632,6 +658,7 @@ export default function CodeEditor({
         sounds.playFail();
       }
     } catch (err) {
+      if (revision !== customRevision.current) return;
       setCustomRunResult({
         output: "",
         error: err.message || "Failed to execute sandbox",
@@ -640,11 +667,12 @@ export default function CodeEditor({
       });
       sounds.playFail();
     } finally {
-      setIsRunningCustom(false);
+      if (revision === customRevision.current) setIsRunningCustom(false);
     }
   };
 
   const handleProfileComplexity = async () => {
+    const revision = ++profileRevision.current;
     setIsProfiling(true);
     setProfileResult(null);
     sounds.playClick();
@@ -655,6 +683,7 @@ export default function CodeEditor({
         source_code: code,
         language,
       });
+      if (revision !== profileRevision.current) return;
       setProfileResult(res);
       if (res.status === "success") {
         sounds.playSuccess();
@@ -662,6 +691,7 @@ export default function CodeEditor({
         sounds.playFail();
       }
     } catch (err) {
+      if (revision !== profileRevision.current) return;
       setProfileResult({
         status: "error",
         error: err.message || "Failed to profile complexity",
@@ -670,7 +700,7 @@ export default function CodeEditor({
       });
       sounds.playFail();
     } finally {
-      setIsProfiling(false);
+      if (revision === profileRevision.current) setIsProfiling(false);
     }
   };
 
@@ -728,7 +758,7 @@ export default function CodeEditor({
           <select
             id="lang-select"
             aria-label="Language"
-            disabled={isSubmitting || isRunningCustom}
+            disabled={isSubmitting}
             value={language}
             onChange={(e) => handleLanguageChange(e.target.value)}
             className="bg-[var(--color-paper-3)] border border-[var(--color-rule-2)] rounded px-3 py-1.5 text-xs font-mono font-bold text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-focus)] cursor-pointer"
@@ -993,7 +1023,10 @@ export default function CodeEditor({
                 rows={3}
                 aria-label="Custom standard input"
                 value={customInput}
-                onChange={(e) => setCustomInput(e.target.value)}
+                onChange={(event) => {
+                  invalidateCustomRun();
+                  setCustomInput(event.target.value);
+                }}
                 placeholder={defaultSampleInput || "Enter custom standard input..."}
                 className="w-full bg-[var(--color-paper)] border border-[var(--color-rule-2)] rounded p-2.5 text-xs font-mono text-[var(--color-ink)] focus:outline-none focus:border-[var(--color-focus)]"
               />
