@@ -42,7 +42,8 @@ def generate_benchmark_input(n: int, problem_id: str) -> str:
         # Palindrome of length N
         half = "abcde" * (n // 10 + 1)
         half = half[: n // 2]
-        return half + half[::-1]
+        middle = "a" if n % 2 else ""
+        return half + middle + half[::-1]
     else:
         # Default: N space-separated integers
         return " ".join(str(i) for i in range(n))

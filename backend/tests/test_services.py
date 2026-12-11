@@ -101,8 +101,11 @@ class TestProfilerService(unittest.TestCase):
 
     def test_benchmark_input_palindrome(self):
         """Input generator builds mirrored palindrome string."""
-        data = generate_benchmark_input(50, "prob_valid_palindrome")
-        self.assertEqual(data, data[::-1])
+        for size in (0, 1, 7, 50):
+            with self.subTest(size=size):
+                data = generate_benchmark_input(size, "prob_valid_palindrome")
+                self.assertEqual(len(data), size)
+                self.assertEqual(data, data[::-1])
 
     def test_fit_complexity_constant(self):
         """Flat timing profile classifies as O(1) Constant Time."""
