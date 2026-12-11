@@ -1,0 +1,102 @@
+.home-page, .training-page { display: grid; gap: 16px; padding-block: clamp(18px, 3.7vw, 44px); }
+.home-hero {
+  display: flex;
+  align-items: center;
+  min-height: clamp(400px, 37vw, 545px);
+  padding: clamp(28px, 5vw, 72px);
+  border: 1px solid #665443;
+  border-radius: 13px;
+  background:
+    linear-gradient(90deg, #0c1119f7 0%, #0c1119dc 29%, #0c11196b 58%, #0c111915 95%),
+    url("/fortress-home.webp") 65% 52% / cover;
+  box-shadow: 0 17px 36px #0006;
+}
+.home-hero__content { display: grid; justify-items: start; gap: 15px; width: min(100%, 485px); }
+.home-hero h1 {
+  font: 800 clamp(4.2rem, 8vw, 7.6rem)/.91 var(--font-display);
+  letter-spacing: -.015em;
+  text-transform: uppercase;
+}
+.home-hero h1 span { display: block; color: #efae71; }
+.home-hero p { color: var(--color-ink-2); max-width: 36ch; line-height: 1.5; font-size: clamp(.95rem, 1.5vw, 1.15rem); }
+.home-hero__actions, .training-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.home-hero__actions a, .training-actions a, .training-orders button { gap: 7px; }
+.home-hero__actions a { min-height: 46px; }
+.home-deployment {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 11px; border-radius: 6px; border: 1px solid #a06d46; background: #1e1b1af2;
+  color: #edc088;
+}
+.home-deployment svg { flex: none; }
+.home-deployment strong { display: block; font: 700 .74rem var(--font-outlier); }
+.home-deployment span { display: block; font-size: .77rem; color: var(--color-ink-2); overflow-wrap: anywhere; }
+
+.home-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.home-path {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 12px; padding: clamp(14px, 2.3vw, 25px);
+  border: 1px solid #424957; border-radius: 9px; background: #171b23;
+}
+.home-path:hover { border-color: #bd956e; background: #22242a; }
+.home-path__icon { display: grid; place-items: center; width: 48px; height: 49px; color: #edc088; background: #27201a; border: 1px solid #7c5b42; border-radius: 7px; }
+.home-path__icon--practice { color: #8cd3e3; background: #17252e; border-color: #436d79; }
+.home-path > svg { color: #edc088; }
+.home-path h2 { font: 800 clamp(1.35rem, 2.5vw, 2.2rem)/1.15 var(--font-display); }
+.home-path p, .training-heading p, .training-orders p { color: var(--color-ink-2); font-size: .86rem; }
+
+.training-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: clamp(15px, 2.3vw, 26px);
+  border: 1px solid #76553d; border-radius: 10px;
+  background: linear-gradient(100deg, #14181df8, #151d24cc), url("/fortress-home.webp") center 55% / cover;
+}
+.training-heading h1 { font: 800 clamp(2.45rem, 5.2vw, 4.6rem)/1 var(--font-display); }
+.training-heading p { margin-block-start: 4px; }
+.training-guest { display: flex; align-items: center; gap: 6px; color: #edc088; font-size: .79rem; }
+.training-guest svg { flex: none; }
+
+.training-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.training-steps li {
+  display: flex; align-items: center; gap: 7px; min-height: 43px; padding: 6px 8px;
+  border: 1px solid #454d5a; border-radius: 6px; background: #171b23; color: var(--color-ink-2); font-size: .78rem;
+}
+.training-steps li span {
+  display: grid; place-items: center; flex: none; width: 21px; height: 22px;
+  border-radius: 4px; background: #10141b; border: 1px solid #49515e; color: #edc088; font: 700 .69rem var(--font-outlier);
+}
+.training-steps li[aria-current] { border-color: #bd956e; background: #33261c; color: #fae0c7; }
+.training-steps li[data-done="true"] span { color: #a2e4b9; }
+
+.training-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(295px, 1fr); gap: 14px; align-items: start; }
+.training-layout .battle-field__terrain { min-height: 290px; }
+.training-score span { color: var(--territory); font: 800 clamp(1rem, 2vw, 1.43rem) var(--font-display); }
+.training-score strong { margin-inline: 2px; color: #edc088; white-space: nowrap; }
+.training-layout .battle-node:disabled { cursor: default; translate: none; }
+.training-panel { background: #171b23; border: 1px solid #424957; border-radius: 9px; padding: clamp(13px, 2vw, 21px); min-width: 0; scroll-margin-top: 76px; }
+.training-orders { display: grid; justify-items: start; gap: 9px; min-width: 0; }
+.training-orders h2 { font: 800 clamp(1.85rem, 3.2vw, 2.8rem)/1 var(--font-display); }
+.training-code { min-width: 0; max-width: 100%; overflow: auto; width: 100%; padding: 10px; color: #ead8c5; background: #10141a; border: 1px solid #424957; border-radius: 6px; font: .77rem/1.55 var(--font-outlier); }
+.training-example { display: grid; gap: 6px; width: 100%; }
+.training-example > div { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; padding: 5px 7px; border-top: 1px solid #414755; }
+.training-example dt { color: var(--color-ink-2); font-size: .76rem; }
+.training-example dd { color: #edc088; font: .75rem var(--font-outlier); overflow-wrap: anywhere; }
+.training-orders > .battle-text-link { min-height: 32px; }
+
+@media (max-width: 760px) {
+  .home-hero {
+    min-height: 405px; padding: 21px;
+    background: linear-gradient(0deg,#0c1119f8 1%,#0c1119d7 39%,#0c111924 92%), url("/fortress-home.webp") 71% 43% / cover;
+    align-items: end;
+  }
+  .home-hero__content { gap: 11px; }
+  .home-hero h1 { font-size: clamp(3.8rem, 11vw, 6rem); }
+  .home-hero h1 span { display: inline; }
+  .training-layout { grid-template-columns: minmax(0, 1fr); }
+  .training-layout .battle-field__terrain { min-height: 215px; }
+}
+@media (max-width: 530px) {
+  .home-paths { grid-template-columns: minmax(0, 1fr); }
+  .home-hero { min-height: 435px; }
+  .training-heading { flex-wrap: wrap; }
+  .training-steps li { align-items: flex-start; font-size: .68rem; padding: 6px 5px; gap: 4px; }
+}

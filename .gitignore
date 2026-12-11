@@ -43,3 +43,10 @@ capsule.md
 changes.md
 chnages.md
 PROJECT_EXPLAINER.md
+
+# Local game saves, journals and backups
+/backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal

@@ -26,7 +26,7 @@ else
     PYTHON_BIN="python3"
 fi
 
-if ! TEST_OUTPUT=$("$PYTHON_BIN" -m unittest discover "$BACKEND_DIR/tests" -v 2>&1); then
+if ! TEST_OUTPUT=$(MOCK_MEMORY_ONLY=true "$PYTHON_BIN" -m unittest discover "$BACKEND_DIR/tests" -v 2>&1); then
     printf '%s\n' "$TEST_OUTPUT"
     exit 1
 fi

@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
 from app.models.schemas import ErrorEnvelope
-from app.routers import auth, users, clans, wars, problems, submissions, leaderboard
+from app.routers import auth, users, clans, wars, problems, submissions, leaderboard, quests, shop, season, tournaments, social, duels
 
 
 logger = logging.getLogger(__name__)
@@ -127,6 +127,12 @@ app.add_middleware(
 
 # Routers
 app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
+app.include_router(quests.router, prefix="/api/quests", tags=["Quests"])
+app.include_router(shop.router, prefix="/api/shop", tags=["Shop"])
+app.include_router(season.router, prefix="/api/season", tags=["Season"])
+app.include_router(tournaments.router, prefix="/api/tournaments", tags=["Tournaments"])
+app.include_router(social.router, prefix="/api/social", tags=["Social"])
+app.include_router(duels.router, prefix="/api/duels", tags=["Duels"])
 app.include_router(users.router, prefix="/api/users", tags=["Users"])
 app.include_router(clans.router, prefix="/api/clans", tags=["Clans"])
 app.include_router(wars.router, prefix="/api/wars", tags=["Wars"])

@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     FIREBASE_PROJECT_ID: str = ""
     FIREBASE_SERVICE_ACCOUNT_KEY_PATH: str = ""
 
+    MOCK_MEMORY_ONLY: bool = False
+    SQLITE_PATH: Path = Path(__file__).resolve().parents[1] / "data" / "clash_arena.db"
+
     # Judge0
     JUDGE0_API_URL: str = "http://localhost:2358"
     JUDGE0_AUTH_TOKEN: str = ""

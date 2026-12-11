@@ -6,7 +6,7 @@ export default async function WarRoomPage({ params }) {
 
   return (
     <Suspense fallback={<div className="arena-container py-16 font-mono text-xs text-[var(--color-muted)]">Loading battlefield telemetry...</div>}>
-      <WarRoomClientView warId={warId} />
+      <WarRoomClientView key={warId} warId={warId} />
     </Suspense>
   );
 }

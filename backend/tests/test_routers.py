@@ -190,6 +190,7 @@ class TestApiRouters(unittest.TestCase):
             "language": "python",
             "source_code": code,
             "war_id": "demo_war",
+            "target_slot": 5,
         }
         res = self.client.post("/api/submissions", json=payload)
         self.assertEqual(res.status_code, 201)
@@ -199,6 +200,10 @@ class TestApiRouters(unittest.TestCase):
         self.assertEqual(data.get("stars_earned"), 3)
         self.assertIn("test_results", data)
         self.assertIn("integrity", data)
+        self.assertEqual(data["war_stars_added"], 3)
+        room = self.client.get("/api/wars/demo_war").json()
+        attack = next(item for item in room["attacks"] if item["submission_id"] == data["submission_id"])
+        self.assertEqual(attack["target_position"], 5)
 
 
 if __name__ == "__main__":

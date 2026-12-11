@@ -1,0 +1,68 @@
+.shop {padding-block:clamp(18px,3vw,40px);display:grid;gap:18px;--gold:#ffd175;--line:#394250}
+.shop h1,.shop h2,.shop h3 {font:800 2rem/1.05 var(--font-display);text-transform:uppercase;overflow-wrap:anywhere}
+.shop-head,.shop-switch,.shop-switch a,.shop-tabs,.shop-tabs button,.shop-gold,.shop-worn,.shop-slots {display:flex;align-items:center;gap:8px}
+.shop-head {justify-content:space-between;padding:clamp(16px,2.3vw,32px);border:1px solid #85613f;background:linear-gradient(95deg,#10141bf7 4%,#10131b7a 62%,#11151cef),url(/battlefield.webp) center 47%/cover;border-radius:12px}
+.shop h1 {font-size:clamp(2.7rem,5vw,4.5rem);margin-top:6px}
+.shop-gold {color:var(--gold);font:700 .84rem var(--font-mono);justify-content:center}
+.shop-wallet {display:grid;justify-items:end;gap:9px}
+.shop-wallet .shop-gold {font-size:1.06rem;padding:10px 15px;background:#221b15;border-radius:7px;border:1px solid #886138}
+.shop-wallet a,.shop-switch p,.shop-reset,.shop-dialog p {font-size:.84rem;color:#c3ccda}
+.shop-switch {flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.shop-switch a {font-weight:700;padding:12px 18px;border-bottom:3px solid transparent;color:#acb6c6}
+.shop-switch a[aria-current] {border-color:#ff8b31;color:#ffc581;background:linear-gradient(transparent,#ff882312)}
+.shop-switch p {margin-left:auto}
+.shop-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,32%);gap:22px;align-items:start}
+.shop-tabs {margin-bottom:14px;flex-wrap:wrap}
+.shop-tabs button,.shop-slots button {border:1px solid var(--line);border-radius:7px;background:#171c25;color:#c7cfdf;justify-content:center}
+.shop-tabs button {min-height:42px;flex:1;font-size:.86rem;font-weight:700}
+.shop-tabs button[aria-pressed=true] {color:#ffce8e;border-color:#ad743d;background:#39291e}
+.shop-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.shop-tile,.shop-preview,.shop-dialog {overflow:hidden;border-radius:12px;border:1px solid var(--line);background:#161b24}
+.shop-tile {--tint:#686f83;display:grid;align-content:start;justify-items:center;gap:5px;padding-bottom:16px;color:#c6cfdb;font-size:.84rem;transition:border-color .18s,background .18s}
+.shop-tile strong {font:800 1.48rem/1.1 var(--font-display);color:#f7eeea;margin-top:7px;text-transform:uppercase}
+.shop-tile[data-id=fox],.shop-tile[data-id=inferno] {--tint:#d56520}
+.shop-tile[data-id=owl],.shop-tile[data-id=frost],.shop-tile[data-id=bolt] {--tint:#26c4dc}
+.shop-tile[data-id=raven],.shop-tile[data-id=arcane] {--tint:#9065ee}
+.shop-tile[data-id=dragon] {--tint:#24c795}
+.shop-tile[data-id=lion],.shop-tile[data-id=solar],.shop-tile[data-id=laurel] {--tint:#e8a132}
+.shop-tile:hover,.shop-slots button:hover,.shop-tabs button:hover {border-color:#cea475}
+.shop-tile[aria-pressed=true] {border-color:#ffb65a;box-shadow:inset 0 0 0 1px #e6943d,0 0 20px #ff931819;background:#28221e}
+.shop-art {display:grid;width:100%;place-items:center;min-height:clamp(148px,12vw,184px);background:radial-gradient(circle,color-mix(in srgb,var(--tint,#ffae37) 38%,transparent),transparent 70%),repeating-conic-gradient(from 45deg,#ffffff04 0 12deg,transparent 12deg 24deg),#0e121b;--portrait:clamp(120px,10vw,155px);--badge:90px}
+.shop-ribbon {display:grid;place-items:center;text-align:center;width:94%;min-height:54px;padding:7px 12%;color:#ffda91;font:800 1.22rem/1 var(--font-display);text-transform:uppercase;background:linear-gradient(#b67c3a,#412817 8%,#231c18 90%,#d7a358);clip-path:polygon(0 0,100% 0,94% 50%,100% 100%,0 100%,6% 50%)}
+.shop-worn {justify-content:center;color:#88e7ad;font-size:.86rem;font-weight:700}
+.shop-preview {scroll-margin-top:78px;position:sticky;top:80px;text-align:center;border-color:#846341}
+.shop-player {display:grid;justify-items:center;gap:9px;padding:21px 16px;background:linear-gradient(#101728a6,#12172070 45%,#151a24),url(/fortress-home.webp) 67% center/cover;--portrait:158px}
+.shop-player h2 {max-width:100%}
+.shop-detail {padding:0 20px 18px;display:grid;gap:12px;justify-items:center}
+.shop-detail h3 {font-size:1.45rem}
+.shop-slots {width:100%;justify-content:center;border-bottom:1px solid var(--line);padding-bottom:14px}
+.shop-slots button {display:grid;place-items:center;width:22%;max-width:75px;min-height:55px;--portrait:49px;--badge:32px}
+.shop-slots button {grid-template-rows:46px 19px}
+.shop-slots small {font:600 .66rem var(--font-mono);color:#c5ccda}
+.shop-slots button:nth-child(2) .reg-face svg {visibility:hidden}
+.shop-detail .btn-primary,.shop-detail .btn-secondary {width:100%}
+.shop-reset {padding:6px 12px}
+.shop-reset:hover,.shop-wallet a:hover {color:var(--gold)}
+.shop-dialog {margin:auto;color:#fff4df;text-align:center;width:min(92vw,390px);border-color:#bf8844;box-shadow:0 0 70px #e4a64830;padding-bottom:16px}
+.shop-dialog::backdrop {background:#030610c9;backdrop-filter:blur(6px)}
+.shop-dialog h2 {margin:22px 0 9px}
+.shop-dialog .btn-primary {width:86%;margin:20px auto 6px;display:flex}
+.shop-close {position:absolute;right:10px;top:10px;z-index:1;padding:8px}
+@media(prefers-reduced-motion:no-preference){
+.shop-player .regalia,.shop-dialog[open] .shop-art>* {animation:shop-reveal .34s ease-out}
+@keyframes shop-reveal {from{opacity:.3;transform:scale(.79) translateY(8px)}70%{transform:scale(1.05)}}
+}
+@media(max-width:1080px){.shop-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shop-tabs button{min-width:40%}}
+@media(max-width:800px){
+.shop-layout {grid-template-columns:minmax(0,1fr)}
+.shop-preview {position:static}
+.shop-switch p {width:100%;margin:4px 0 12px}
+.shop-head {flex-wrap:wrap}
+.shop-wallet {justify-items:start}
+.shop-switch a {padding:10px;font-size:.9rem}
+.shop-tile strong {font-size:1.18rem}
+.shop-grid {gap:8px}
+.shop-art {min-height:125px;--portrait:112px}
+.shop-player {--portrait:130px}
+.shop-ribbon {font-size:1rem}
+}

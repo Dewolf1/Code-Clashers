@@ -2,19 +2,32 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import secrets
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.config import settings
 from app.models.schemas import ClanCreate, ClanResponse, ClanRole
+from app.services.elo import ensure_user_profile
 from app.utils.auth import get_current_user
 from app.utils.firebase_admin import get_db
 
 router = APIRouter()
 
-# In-memory invite code registry: code -> clan_id
-_clan_invite_codes: dict[str, str] = {}
+def _write_membership(db, operation):
+    if hasattr(db, "atomic"):
+        return db.atomic(lambda: operation(lambda ref: ref.get(), lambda ref, data: ref.set(data),
+                                           lambda ref, data: ref.update(data), lambda ref: ref.delete()))
+
+    from firebase_admin import firestore
+
+    @firestore.transactional
+    def run(transaction):
+        return operation(lambda ref: ref.get(transaction=transaction), transaction.set,
+                         transaction.update, transaction.delete)
+
+    return run(db.transaction())
 
 
 @router.get("/join", response_model=dict)
@@ -23,31 +36,19 @@ async def join_via_invite(
     current_user: dict = Depends(get_current_user),
 ):
     """Join a clan using an 8-character secure invite code."""
-    clan_id = _clan_invite_codes.get(code)
-    if not clan_id:
+    if len(code) != 8 or not all(char.isalnum() or char in "-_" for char in code):
+        raise HTTPException(404, "Invalid or expired invite code")
+    invite = get_db().collection("clan_invites").document(code).get().to_dict()
+    if not invite or datetime.fromisoformat(invite["expires_at"]) <= datetime.now(timezone.utc):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid or expired invite code")
 
-    db = get_db()
-    uid = current_user["uid"]
-
-    user_ref = db.collection("users").document(uid)
-    clan_ref = db.collection("clans").document(clan_id)
-    clan_doc = clan_ref.get()
-    if not clan_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clan no longer exists")
-
-    clan_data = clan_doc.to_dict()
-    member_uids = clan_data.get("member_uids", [])
-    if uid not in member_uids:
-        member_uids.append(uid)
-        clan_ref.update({"member_uids": member_uids, "member_count": len(member_uids)})
-        user_ref.update({"clan_id": clan_id, "clan_role": ClanRole.MEMBER.value})
-
+    clan_id = invite["clan_id"]
+    clan = await join_clan(clan_id, current_user)
     return {
         "status": "success",
         "joined_clan": clan_id,
-        "clan_name": clan_data.get("name"),
-        "user_uid": uid,
+        "clan_name": clan.name,
+        "user_uid": current_user["uid"],
     }
 
 
@@ -62,14 +63,22 @@ async def generate_clan_invite_link(
     if not clan_doc.exists:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clan not found")
 
+    clan = clan_doc.to_dict()
+    if current_user["uid"] not in clan.get("member_uids", []):
+        raise HTTPException(403, "Only clan members can generate invite codes")
+
     code = secrets.token_urlsafe(6)[:8]
-    _clan_invite_codes[code] = clan_id
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    db.collection("clan_invites").document(code).set({
+        "clan_id": clan_id,
+        "expires_at": expires_at.isoformat(),
+    })
 
     return {
         "clan_id": clan_id,
         "invite_code": code,
         "invite_url": f"/clans/join?code={code}",
-        "expires_in": "24h (demo: permanent)",
+        "expires_in": "24h",
     }
 
 
@@ -83,20 +92,18 @@ async def create_clan(
     db = get_db()
     uid = current_user["uid"]
 
-    user_ref = db.collection("users").document(uid)
-    user_doc = user_ref.get()
-    if user_doc.exists and user_doc.to_dict().get("clan_id"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You are already in a clan. Leave your current clan first.",
-        )
+    user_ref, _ = ensure_user_profile(db, uid, current_user)
+
+    name = payload.name.strip()
+    if len(name) < 3:
+        raise HTTPException(422, "Clan name must contain at least three characters")
 
     clan_id = f"clan_{uuid.uuid4().hex[:10]}"
     tag = f"#{uuid.uuid4().hex[:6].upper()}"
 
     clan_data = {
         "clan_id": clan_id,
-        "name": payload.name,
+        "name": name,
         "tag": tag,
         "description": payload.description,
         "badge_url": payload.badge_url,
@@ -115,15 +122,14 @@ async def create_clan(
         "current_war_id": None,
     }
 
-    db.collection("clans").document(clan_id).set(clan_data)
+    def create(read, set_doc, update, _delete):
+        if (read(user_ref).to_dict() or {}).get("clan_id"):
+            raise HTTPException(400, "You are already in a clan. Leave your current clan first.")
+        set_doc(db.collection("clans").document(clan_id), clan_data)
+        update(user_ref, {"clan_id": clan_id, "clan_role": ClanRole.LEADER.value})
+        return ClanResponse(**clan_data)
 
-    # Update user's clan membership
-    user_ref.update({
-        "clan_id": clan_id,
-        "clan_role": ClanRole.LEADER.value,
-    })
-
-    return ClanResponse(**clan_data)
+    return _write_membership(db, create)
 
 
 @router.get("/{clan_id}", response_model=ClanResponse)
@@ -145,6 +151,28 @@ async def list_clans(limit: int = 20):
     return results
 
 
+def join_roster(read, update, user_ref, clan_ref, uid, clan_id):
+    user = read(user_ref).to_dict() or {}
+    if user.get("clan_id") and user["clan_id"] != clan_id:
+        raise HTTPException(400, "You are already in a clan.")
+    clan = read(clan_ref).to_dict()
+    if not clan:
+        raise HTTPException(404, "Clan not found")
+    members = clan.get("member_uids", [])
+    if uid in members:
+        return ClanResponse(**clan)
+    if len(members) >= clan.get("max_members", 15):
+        raise HTTPException(400, "Clan is full")
+    if clan.get("tournament_id"):
+        raise HTTPException(409, "Tournament rosters are locked")
+    if clan.get("current_war_id"):
+        raise HTTPException(409, "This clan is already deployed in a war")
+    members = [*members, uid]
+    changes = {"member_uids": members, "member_count": len(members)}
+    update(clan_ref, changes)
+    update(user_ref, {"clan_id": clan_id, "clan_role": ClanRole.MEMBER.value})
+    return ClanResponse(**{**clan, **changes})
+
 @router.post("/{clan_id}/join", response_model=ClanResponse)
 async def join_clan(
     clan_id: str,
@@ -154,42 +182,13 @@ async def join_clan(
     db = get_db()
     uid = current_user["uid"]
 
-    user_ref = db.collection("users").document(uid)
-    user_doc = user_ref.get()
-    if user_doc.exists and user_doc.to_dict().get("clan_id"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You are already in a clan.",
-        )
-
+    user_ref, _ = ensure_user_profile(db, uid, current_user)
     clan_ref = db.collection("clans").document(clan_id)
-    clan_doc = clan_ref.get()
-    if not clan_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clan not found")
 
-    clan_data = clan_doc.to_dict()
-    member_uids = clan_data.get("member_uids", [])
+    def join(read, _set, update, _delete):
+        return join_roster(read, update, user_ref, clan_ref, uid, clan_id)
 
-    if len(member_uids) >= clan_data.get("max_members", 15):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Clan is full")
-
-    if uid in member_uids:
-        return ClanResponse(**clan_data)
-
-    member_uids.append(uid)
-    clan_ref.update({
-        "member_uids": member_uids,
-        "member_count": len(member_uids),
-    })
-
-    user_ref.update({
-        "clan_id": clan_id,
-        "clan_role": ClanRole.MEMBER.value,
-    })
-
-    clan_data["member_uids"] = member_uids
-    clan_data["member_count"] = len(member_uids)
-    return ClanResponse(**clan_data)
+    return _write_membership(db, join)
 
 
 @router.post("/{clan_id}/leave")
@@ -202,33 +201,28 @@ async def leave_clan(
     uid = current_user["uid"]
 
     clan_ref = db.collection("clans").document(clan_id)
-    clan_doc = clan_ref.get()
-    if not clan_doc.exists:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Clan not found")
-
-    clan_data = clan_doc.to_dict()
-    member_uids = clan_data.get("member_uids", [])
-
-    if uid not in member_uids:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a member of this clan")
-
-    if clan_data.get("leader_uid") == uid and len(member_uids) > 1:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Leader must transfer leadership before leaving",
-        )
-
-    member_uids.remove(uid)
-    if len(member_uids) == 0:
-        clan_ref.delete()
-    else:
-        clan_ref.update({
-            "member_uids": member_uids,
-            "member_count": len(member_uids),
-        })
-
     user_ref = db.collection("users").document(uid)
-    user_ref.update({"clan_id": None, "clan_role": None})
 
-    return {"status": "left", "clan_id": clan_id}
+    def leave(read, _set, update, delete):
+        clan = read(clan_ref).to_dict()
+        if not clan:
+            raise HTTPException(404, "Clan not found")
+        members = clan.get("member_uids", [])
+        if uid not in members:
+            raise HTTPException(400, "Not a member of this clan")
+        if clan.get("leader_uid") == uid and len(members) > 1:
+            raise HTTPException(400, "Leader must transfer leadership before leaving")
+        if clan.get("tournament_id"):
+            raise HTTPException(409, "Withdraw from the tournament or wait for the final before leaving")
+        if clan.get("is_war_searching") or clan.get("current_war_id"):
+            raise HTTPException(409, "Wait for matchmaking or the active war to finish before leaving")
 
+        remaining = [member for member in members if member != uid]
+        if remaining:
+            update(clan_ref, {"member_uids": remaining, "member_count": len(remaining)})
+        else:
+            delete(clan_ref)
+        update(user_ref, {"clan_id": None, "clan_role": None})
+        return {"status": "left", "clan_id": clan_id}
+
+    return _write_membership(db, leave)

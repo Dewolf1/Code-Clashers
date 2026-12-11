@@ -55,63 +55,55 @@ class WarEngine:
 
         return 0, destruction_pct
 
-    def compute_war_stars_and_destruction(
-        self,
-        war_data: dict[str, Any],
-    ) -> dict[str, Any]:
-        """
-        Recompute total stars and destruction for both clans based on best attacks per defense slot.
-        Just like Clash of Clans: only the highest star and destruction attack on each slot counts.
-        """
-        attacks = war_data.get("attacks", [])
+    def best_slot_attacks(self, war_data: dict[str, Any]) -> dict[tuple, dict]:
+        """Choose the scoring attack per clan and enemy slot, retaining the first exact tie."""
+        slots = {}
+        clans = (war_data.get("clan_a_id"), war_data.get("clan_b_id"))
+        for attack in war_data.get("attacks", []):
+            clan = attack.get("attacker_clan_id")
+            if not clan or clan not in clans:
+                continue
+            key = (clan, attack.get("target_position", 1))
+            score = (attack.get("stars_earned", 0), attack.get("destruction_pct", 0.0))
+            current = slots.get(key, {})
+            if score > (current.get("stars_earned", 0), current.get("destruction_pct", 0.0)):
+                slots[key] = attack
+        return slots
+
+    def compute_war_stars_and_destruction(self, war_data: dict[str, Any]) -> dict[str, Any]:
+        """Calculate clan totals from the best attack on each enemy base."""
         war_size = war_data.get("war_size", 5)
-        clan_a_id = war_data.get("clan_a_id")
-        clan_b_id = war_data.get("clan_b_id")
+        slots = self.best_slot_attacks(war_data)
+        totals = {}
+        for side, enemy in (("a", "b"), ("b", "a")):
+            clan = war_data.get(f"clan_{side}_id")
+            defenses = {str(pos): {"stars": 0, "destruction": 0.0} for pos in range(1, war_size + 1)}
+            for (attacking_clan, pos), attack in slots.items():
+                if attacking_clan == clan:
+                    defenses[str(pos)] = {"stars": attack.get("stars_earned", 0),
+                                          "destruction": attack.get("destruction_pct", 0.0)}
+            totals[f"clan_{enemy}_defenses"] = defenses
+            totals[f"clan_{side}_stars"] = sum(base["stars"] for base in defenses.values())
+            totals[f"clan_{side}_destruction"] = round(
+                sum(base["destruction"] for base in defenses.values()) / war_size, 2
+            ) if war_size else 0.0
+        return totals
 
-        # Track best stars and destruction achieved on each enemy defense position (1 to war_size)
-        # Clan A attacks Clan B's defense slots
-        clan_b_defenses: dict[int, dict[str, Any]] = {
-            pos: {"stars": 0, "destruction": 0.0} for pos in range(1, war_size + 1)
-        }
-        # Clan B attacks Clan A's defense slots
-        clan_a_defenses: dict[int, dict[str, Any]] = {
-            pos: {"stars": 0, "destruction": 0.0} for pos in range(1, war_size + 1)
-        }
-
-        for attack in attacks:
-            attacker_clan_id = attack.get("attacker_clan_id")
-            target_pos = attack.get("target_position", 1)
-            stars = attack.get("stars_earned", 0)
-            destruction = attack.get("destruction_pct", 0.0)
-
-            if attacker_clan_id == clan_a_id:
-                curr = clan_b_defenses.get(target_pos, {"stars": 0, "destruction": 0.0})
-                if stars > curr["stars"] or (stars == curr["stars"] and destruction > curr["destruction"]):
-                    clan_b_defenses[target_pos] = {"stars": stars, "destruction": destruction}
-            elif attacker_clan_id == clan_b_id:
-                curr = clan_a_defenses.get(target_pos, {"stars": 0, "destruction": 0.0})
-                if stars > curr["stars"] or (stars == curr["stars"] and destruction > curr["destruction"]):
-                    clan_a_defenses[target_pos] = {"stars": stars, "destruction": destruction}
-
-        clan_a_stars = sum(slot["stars"] for slot in clan_b_defenses.values())
-        clan_b_stars = sum(slot["stars"] for slot in clan_a_defenses.values())
-
-        clan_a_destruction = round(
-            sum(slot["destruction"] for slot in clan_b_defenses.values()) / war_size, 2
-        ) if war_size else 0.0
-
-        clan_b_destruction = round(
-            sum(slot["destruction"] for slot in clan_a_defenses.values()) / war_size, 2
-        ) if war_size else 0.0
-
-        return {
-            "clan_a_stars": clan_a_stars,
-            "clan_b_stars": clan_b_stars,
-            "clan_a_destruction": clan_a_destruction,
-            "clan_b_destruction": clan_b_destruction,
-            "clan_a_defenses": clan_a_defenses,
-            "clan_b_defenses": clan_b_defenses,
-        }
+    def war_contributions(self, war_data: dict[str, Any]) -> list[dict]:
+        """Attribute final scoring stars and bases to each individual attacker."""
+        players = {}
+        for attack in war_data.get("attacks", []):
+            key = (attack["attacker_clan_id"], attack["attacker_uid"])
+            player = players.setdefault(key, {
+                "clan_id": key[0], "uid": key[1], "name": attack.get("attacker_name") or key[1],
+                "attacks": 0, "stars": 0, "scoring_bases": 0,
+            })
+            player["attacks"] += 1
+        for (clan, _), attack in self.best_slot_attacks(war_data).items():
+            player = players[clan, attack["attacker_uid"]]
+            player["stars"] += attack.get("stars_earned", 0)
+            player["scoring_bases"] += 1
+        return list(players.values())
 
     def update_war_lifecycle(self, war_data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """
@@ -134,10 +126,10 @@ class WarEngine:
         if status == WarStatus.PREPARATION.value:
             if prep_end and now >= prep_end:
                 war_data["status"] = WarStatus.BATTLE.value
-                war_data["battle_start"] = now.isoformat()
+                war_data["battle_start"] = prep_end.isoformat()
                 changed = True
 
-        elif status == WarStatus.BATTLE.value:
+        if war_data.get("status") == WarStatus.BATTLE.value:
             if battle_end and now >= battle_end:
                 war_data["status"] = WarStatus.ENDED.value
                 changed = True
@@ -217,7 +209,8 @@ class WarEngine:
         problems = []
         if problems_pool:
             # Assign problems for each slot
-            for idx, prob in enumerate(problems_pool[: war_size * 2]):
+            for idx in range(war_size * 2):
+                prob = problems_pool[idx % len(problems_pool)]
                 clan_assigned = clan_a["clan_id"] if idx < war_size else clan_b["clan_id"]
                 problems.append({
                     "problem_id": prob.get("problem_id", f"prob_{idx}"),

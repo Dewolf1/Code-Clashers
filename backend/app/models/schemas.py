@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -96,6 +96,7 @@ class ClanCreate(BaseModel):
 
 
 class ClanResponse(BaseModel):
+    tournament_id: str | None = None
     clan_id: str
     name: str
     tag: str
@@ -113,6 +114,7 @@ class ClanResponse(BaseModel):
     wars_drawn: int = 0
     war_win_streak: int = 0
     is_war_searching: bool = False
+    current_war_id: str | None = None
 
 
 # ── War ────────────────────────────────────────────────
@@ -129,10 +131,10 @@ class DefenseTrap(BaseModel):
 
 
 class DefenseTrapCreate(BaseModel):
-    trap_name: str
-    slot_position: int
-    input: str
-    expected_output: str
+    trap_name: str = Field(min_length=1, max_length=60)
+    slot_position: int = Field(ge=1)
+    input: str = Field(max_length=1000)
+    expected_output: str = Field(max_length=1000)
 
 
 class WarProblem(BaseModel):
@@ -144,16 +146,20 @@ class WarProblem(BaseModel):
     slot_position: int = 1
     stars_earned: int = 0
     tag: str | None = None
+    assigned_warrior_uid: str | None = None
     defense_traps: list[DefenseTrap] = []
 
 
 class WarAttack(BaseModel):
     attacker_uid: str
+    attacker_name: str | None = None
+    war_stars_added: int | None = None
     attacker_clan_id: str
     problem_id: str
     target_position: int
     stars_earned: int = 0
     time_taken_ms: int = 0
+    destruction_pct: float = 0.0
     submission_id: str = ""
     submitted_at: datetime | None = None
 
@@ -173,7 +179,24 @@ class CastSpellRequest(BaseModel):
     target_slot: int = 1
 
 
+class WarRatingChange(BaseModel):
+    before: int
+    after: int
+    delta: int
+
+
+class WarContribution(BaseModel):
+    clan_id: str
+    uid: str
+    name: str
+    attacks: int = 0
+    stars: int = 0
+    scoring_bases: int = 0
+    rating: WarRatingChange | None = None
+
+
 class WarResponse(BaseModel):
+    tournament_id: str | None = None
     war_id: str
     clan_a_id: str
     clan_b_id: str
@@ -193,10 +216,14 @@ class WarResponse(BaseModel):
     problems: list[WarProblem] = []
     attacks: list[WarAttack] = []
     spells: list[WarSpell] = []
+    trap_capacity: int = 6
+    attacks_per_member: int = 2
+    clan_ratings: dict[str, WarRatingChange] = Field(default_factory=dict)
+    contributions: list[WarContribution] = Field(default_factory=list)
 
 
 class WarSearchRequest(BaseModel):
-    war_size: int = Field(5, description="War size: 5, 10, or 15")
+    war_size: Literal[5, 10, 15] = 5
 
 
 # ── Problem ────────────────────────────────────────────
@@ -282,10 +309,12 @@ class ProfileRequest(BaseModel):
 
 
 class SubmissionCreate(BaseModel):
+    duel_id: str | None = Field(default=None, pattern="^duel_[a-f0-9]{16}$")
     problem_id: str
     language: str = "python"
     source_code: str
     war_id: str | None = None
+    target_slot: int | None = Field(default=None, ge=1)
     telemetry: KeystrokeTelemetry | None = None
 
 
@@ -295,6 +324,10 @@ class TestResult(BaseModel):
     actual_output: str = ""
     time_ms: int = 0
     memory_kb: int = 0
+    verdict: SubmissionStatus | None = None
+    is_hidden: bool | None = None
+    input: str | None = None
+    expected_output: str | None = None
 
 
 class SubmissionResponse(BaseModel):
@@ -311,6 +344,22 @@ class SubmissionResponse(BaseModel):
     total_memory_kb: int = 0
     submitted_at: datetime | None = None
     integrity: IntegrityReport | None = None
+    war_stars_added: int | None = None
+    third_star_time_ms: float | None = None
+    diagnostic: str | None = None
+
+
+class PracticeProgressEntry(BaseModel):
+    problem_id: str
+    attempts: int = 0
+    solved: bool = False
+    last_status: SubmissionStatus | None = None
+    last_submitted_at: datetime | None = None
+
+
+class PracticeProgress(BaseModel):
+    entries: list[PracticeProgressEntry] = Field(default_factory=list)
+    latest_result: SubmissionResponse | None = None
 
 
 # ── Leaderboard ────────────────────────────────────────
@@ -325,6 +374,44 @@ class LeaderboardEntry(BaseModel):
     trophies: int = 0
     elo_rating: int = 1000
     wars_won: int = 0
+    wars_played: int = 0
+    elo_delta: int | None = None
+    member_count: int | None = None
+
+
+class CompetitiveWarResult(BaseModel):
+    war_id: str
+    can_view: bool
+    ended_at: datetime | None = None
+    clan_a_name: str
+    clan_b_name: str
+    clan_a_stars: int
+    clan_b_stars: int
+    outcome: Literal["win", "loss", "draw", "unknown"]
+    elo_delta: int
+
+
+class CompetitiveRatingSnapshot(BaseModel):
+    timestamp: str | datetime | None = None
+    elo: int
+    delta: int | None = None
+    war_id: str | None = None
+
+
+class CompetitiveProfile(BaseModel):
+    cosmetics: dict[str, dict] | None = None
+    name: str
+    clan_id: str | None = None
+    clan_name: str | None = None
+    clan_tag: str | None = None
+    elo_rating: int
+    elo_floor: int
+    wars_played: int = 0
+    wars_won: int = 0
+    total_stars: int | None = None
+    member_count: int | None = None
+    history: list[CompetitiveRatingSnapshot] = Field(default_factory=list)
+    recent_wars: list[CompetitiveWarResult] = Field(default_factory=list)
 
 
 # ── Demo & Clan Coordination ───────────────────────────
@@ -337,8 +424,8 @@ class DemoResetResponse(BaseModel):
 
 
 class TargetTagRequest(BaseModel):
-    slot_position: int = 1
-    assigned_to: str
+    slot_position: int = Field(default=1, ge=1)
+    assigned_to: str | None = Field(default=None, max_length=128)
 
 
 # ── Big-O Profiler ─────────────────────────────────────

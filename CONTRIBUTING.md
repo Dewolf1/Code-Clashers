@@ -40,7 +40,7 @@ Our repository includes an automated issue-assignment bot powered by GitHub Acti
 
 Always verify both the backend suite and frontend production build locally before opening a pull request.
 
-### Backend Tests (48 `unittest` cases)
+### Backend Tests
 
 ```bash
 cd backend
@@ -48,7 +48,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cd ..
 
-FASTAPI_DEBUG=true FIREBASE_PROJECT_ID="" PYTHONPATH=backend backend/.venv/bin/python3 -m unittest discover backend/tests -v
+MOCK_MEMORY_ONLY=true FASTAPI_DEBUG=true FIREBASE_PROJECT_ID="" PYTHONPATH=backend backend/.venv/bin/python3 -m unittest discover backend/tests -v
 ```
 
 *(Note: Installing Go on your PATH ensures `TestGoSandbox` executes instead of skipping.)*

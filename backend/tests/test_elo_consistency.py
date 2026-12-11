@@ -229,16 +229,28 @@ class TestIssue6EloConsistency(unittest.TestCase):
             ],
             "spells": [],
         })
+        # A second attack on that same base does not duplicate its scoring stars.
+        war_ref = db.collection("wars").document(war_id)
+        attacks = war_ref.get().to_dict()["attacks"]
+        war_ref.update({"attacks": [*attacks, {**attacks[0], "stars_earned": 2}]})
 
         # First GET settles the war
         res1 = self.client.get(f"/api/wars/{war_id}")
         self.assertEqual(res1.status_code, 200)
         self.assertEqual(res1.json()["status"], "ended")
         self.assertEqual(res1.json()["winner_clan_id"], clan_a_id)
+        self.assertEqual(res1.json()["clan_ratings"][clan_a_id], {"before": 1000, "after": 1016, "delta": 16})
+        ledger = {row["uid"]: row for row in res1.json()["contributions"]}
+        self.assertEqual(ledger[user_a_id]["attacks"], 2)
+        self.assertEqual(ledger[user_a_id]["stars"], 3)
+        self.assertEqual(ledger[user_a_id]["scoring_bases"], 1)
+        self.assertEqual(ledger[user_b_id]["attacks"], 0)
+        self.assertLess(ledger[user_b_id]["rating"]["delta"], 0)
 
         # Second GET must NOT apply ELO twice
         res2 = self.client.get(f"/api/wars/{war_id}")
         self.assertEqual(res2.status_code, 200)
+        self.assertEqual(res2.json()["contributions"], res1.json()["contributions"])
 
         # Verify winning user history recorded real snapshot once
         hist_a = self.client.get(f"/api/users/{user_a_id}/elo-history").json()
@@ -262,6 +274,28 @@ class TestIssue6EloConsistency(unittest.TestCase):
         self.assertEqual(clan_a_doc["elo_history"][0]["war_id"], war_id)
         self.assertEqual(clan_a_doc["clan_elo"], 1016)
         self.assertEqual(clan_b_doc["clan_elo"], 984)
+
+        # Older records still have rating snapshots in their clan and player histories.
+        archived = war_ref.get().to_dict()
+        archived.pop("contributions")
+        archived.pop("clan_ratings")
+        war_ref.set(archived)
+        legacy = self.client.get(f"/api/wars/{war_id}").json()
+        self.assertEqual(legacy["clan_ratings"][clan_a_id]["delta"], 16)
+        self.assertEqual(legacy["contributions"][0]["rating"]["delta"], snap_a["delta"])
+
+        # The archive exposes replay availability and public action counts only.
+        war_ref.update({"spells": [
+            {"spell_id": "report-recon", "spell_type": "recon", "cast_by_clan": clan_a_id, "created_at": past},
+            {"spell_id": "report-wall", "spell_type": "defensive_wall", "cast_by_clan": clan_b_id, "created_at": past},
+        ]})
+        history = self.client.get("/api/wars/history").json()
+        entry = next(item for item in history if item["war_id"] == war_id)
+        self.assertEqual(entry["clan_a_id"], clan_a_id)
+        self.assertEqual(entry["winner_clan_id"], clan_a_id)
+        self.assertEqual(entry["war_size"], 5)
+        self.assertEqual(entry["spell_count"], 1)
+        self.assertTrue(entry["can_replay"])
 
 
 if __name__ == "__main__":

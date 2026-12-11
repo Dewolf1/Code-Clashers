@@ -1,0 +1,178 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Activity, Binoculars, Clock3, Film, Flag, Shield, Snowflake, Sparkles, Swords, Trophy, Zap } from "lucide-react";
+import StarRating from "./StarRating";
+import { api } from "@/lib/api";
+import { battleActivity, baseKey, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+
+const SPELL_ICONS = { recon: Binoculars, time_warp: Clock3, rage: Zap, freeze: Snowflake, defensive_wall: Shield };
+const MEDALS = ["a", "b"];
+
+function ratingText(delta) {
+  return delta > 0 ? `+${delta}` : String(delta);
+}
+
+function RatingChange({ rating }) {
+  return rating ? <span className="war-rating">
+    <strong data-change={Math.sign(rating.delta)}>{ratingText(rating.delta)} ELO</strong>
+    <small>{rating.before} → {rating.after}</small>
+  </span> : <span className="battle-muted">—</span>;
+}
+
+export function BattleSpells({ war, base, clanId, officer, offline, onRefresh }) {
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const [localSpells, setLocalSpells] = useState([]);
+  const castSpells = spellsForBase(war, base);
+  const enemy = base.assigned_to_clan !== clanId;
+  const options = enemy ? ["recon", "time_warp", "rage", "freeze"] : ["defensive_wall"];
+
+  async function cast(spell) {
+    setBusy(spell);
+    setNotice("");
+    try {
+      const result = await api.castSpell(war.war_id, { spell_type: spell, target_slot: base.slot_position });
+      setLocalSpells((current) => [...current, spell]);
+      setNotice(result.effect_summary);
+      onRefresh();
+    } catch (err) {
+      setNotice(err.message || "The spell could not be confirmed.");
+      onRefresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <section className="battle-arsenal" aria-label="Spells for selected base">
+      <h3><Sparkles size={17} aria-hidden="true" /> Tactical Spells</h3>
+      {enemy && castSpells.some((spell) => spell.spell_type === "defensive_wall") &&
+        <p className="battle-muted">Enemy Defensive Wall active · 60% required for the first star.</p>}
+      {!enemy && !officer && <p className="battle-muted">Clan leaders and elders can fortify allied bases.</p>}
+      {options.map((spell) => {
+        const Icon = SPELL_ICONS[spell];
+        const active = localSpells.includes(spell) || castSpells.some((item) => item.cast_by_clan === clanId && item.spell_type === spell);
+        return <div key={spell} className="battle-spell">
+          <Icon size={18} aria-hidden="true" />
+          <div><strong>{WAR_SPELLS[spell].name}</strong><small>{WAR_SPELLS[spell].description}</small></div>
+          {active ? <span className="battle-spell__active">{spell === "recon" ? "Scouted" : "Active"}</span> :
+            <button type="button" className="btn-secondary" aria-label={`Cast ${WAR_SPELLS[spell].name}`}
+              disabled={offline || Boolean(busy) || (!enemy && !officer)}
+              onClick={() => cast(spell)}>{busy === spell ? "Casting…" : "Cast"}</button>}
+        </div>;
+      })}
+      {notice && <p className="prep-feedback" role="status">{notice}</p>}
+    </section>
+  );
+}
+
+export function BattleFeed({ war, live, onSelect }) {
+  const [filter, setFilter] = useState("all");
+  const activity = battleActivity(war)
+    .filter((event) => event.data.spell_type !== "recon" || war.status === "ended")
+    .sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
+  const latest = activity[0];
+  const rows = activity.filter((entry) => filter === "all" || entry.type === filter).slice(0, 20);
+
+  return (
+    <section className="battle-feed" aria-labelledby="battle-feed-title">
+      <header>
+        <h2 id="battle-feed-title"><Activity size={20} aria-hidden="true" /> Battle Feed</h2>
+        <span className="battle-feed__status" data-live={live}>{war.status === "ended" ? "Final log" : live ? "Live" : "Polling updates"}</span>
+      </header>
+      <span className="sr-only" role="status">{live && latest && (latest.type === "attack"
+        ? `${latest.data.attacker_name || latest.data.attacker_uid} earned ${latest.data.stars_earned} stars on base ${latest.data.target_position}`
+        : `${WAR_SPELLS[latest.data.spell_type]?.name || "Spell"} cast on base ${latest.data.target_slot}`)}</span>
+      <div className="battle-feed__filters" aria-label="Filter battle feed">
+        {[["all", "All actions"], ["attack", "Attacks"], ["spell", "Spells"]].map(([value, label]) =>
+          <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
+      </div>
+      {rows.length ? <ul aria-label="Recent battle activity">
+        {rows.map(({ type, data, id, at, clan, base, title }) => {
+          const isAttack = type === "attack";
+          const side = clan === war.clan_a_id ? "a" : "b";
+          const Icon = isAttack ? Swords : SPELL_ICONS[data.spell_type] || Sparkles;
+          return <li key={id} data-side={side}>
+            <Icon size={17} aria-hidden="true" />
+            <div className="battle-feed__entry">
+              <strong>{title}</strong>
+              <span>{war[`clan_${side}_name`]} · {base ? `Base ${base.slot_position} · ${base.title}` : "Battlefield"}</span>
+              {isAttack && <span>{data.destruction_pct}% destruction{typeof data.war_stars_added === "number" && ` · +${data.war_stars_added} to clan score`}</span>}
+            </div>
+            <div className="battle-feed__result">
+              {isAttack && <StarRating stars={data.stars_earned} size={14} />}
+              {at > 0 && <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>}
+            </div>
+            {war.status === "ended" && at !== null
+              ? <Link href={replayUrl(war.war_id, id)} className="battle-feed__inspect" aria-label={`Replay ${title}`}>Replay</Link>
+              : base && <button type="button" className="battle-feed__inspect" onClick={() => onSelect(baseKey(base, war))} aria-label={`Inspect ${base.title} on the battlefield`}>Inspect</button>}
+          </li>;
+        })}
+      </ul> : <p className="battle-muted">{filter === "all" ? "Attack and spell updates will appear here." : "No entries for this filter."}</p>}
+    </section>
+  );
+}
+
+export function WarResults({ war, playerSide, playerUid }) {
+  const [selection, setSelection] = useState(null);
+  const winner = war.winner_clan_id;
+  const winnerSide = winner ? winner === war.clan_a_id ? "a" : "b" : null;
+  const side = selection || playerSide || winnerSide || "a";
+  const clanId = war[`clan_${side}_id`];
+  const contributions = war.contributions || [];
+  const ratings = war.clan_ratings || {};
+  const rows = contributions.filter((row) => row.clan_id === clanId)
+    .sort((a, b) => b.stars - a.stars || b.scoring_bases - a.scoring_bases || b.attacks - a.attacks);
+  const personal = contributions.find((row) => row.uid === playerUid);
+  const outcome = !winner ? "Draw" : playerSide ? winnerSide === playerSide ? "Victory" : "Defeat" : `${war[`clan_${winnerSide}_name`]} wins`;
+  const tiebreak = winner && war.clan_a_stars === war.clan_b_stars;
+  const canReplay = battleActivity(war).some((event) => event.at !== null);
+
+  return (
+    <div className="war-results">
+      <section className="war-results__hero" aria-labelledby="war-results-title">
+        <div className="war-results__headline">
+          <Trophy size={34} aria-hidden="true" />
+          <div><p className="battle-kicker">Final War Results</p><h2 id="war-results-title">{outcome}</h2>
+            <p>{winner ? `${war[`clan_${winnerSide}_name`]} won by ${tiebreak ? "destruction tiebreak" : "stars"}.` : "Both clans finished level on stars and destruction."}</p></div>
+        </div>
+        <div className="war-results__score">
+          {MEDALS.map((team) => <div data-side={team} key={team}>
+            <span className="battle-kicker">{team === winnerSide ? "Winner" : team === playerSide ? "Your clan" : "Clan score"}</span>
+            <h3>{war[`clan_${team}_name`]}</h3>
+            <p><strong>{war[`clan_${team}_stars`]} ★</strong> <span>{war[`clan_${team}_destruction`]}% destruction</span></p>
+            <RatingChange rating={ratings[war[`clan_${team}_id`]]} />
+          </div>)}
+        </div>
+        {war.war_id === "demo_war" ? <p className="battle-muted">Training wars do not change ratings.</p>
+          : Object.keys(ratings).length === 0 && <p className="battle-muted">Rating changes are unavailable for this archived war.</p>}
+        <div className="war-results__actions">
+          <Link className="btn-primary" href="/clans"><Flag size={17} aria-hidden="true" /> Back to Clan Lobby</Link>
+          {canReplay && <Link className="btn-secondary" href={replayUrl(war.war_id)}><Film size={17} aria-hidden="true" /> Watch replay</Link>}
+          <a className="btn-secondary" href="#final-battlefield">Review battlefield</a>
+        </div>
+      </section>
+      <section className="battle-feed war-ledger" aria-labelledby="war-ledger-title">
+        <header><h2 id="war-ledger-title">Clan Contributions</h2>
+          {personal?.rating && <span className="battle-muted">Your rating <strong>{ratingText(personal.rating.delta)} ELO</strong></span>}
+        </header>
+        <p className="battle-muted">Scoring stars come from each base’s best attack at the end of the war.</p>
+        <div className="battle-feed__filters" aria-label="Select clan contributions">
+          {MEDALS.map((team) => <button key={team} type="button" aria-pressed={team === side} onClick={() => setSelection(team)}>
+            {war[`clan_${team}_name`]}
+          </button>)}
+        </div>
+        {rows.length ? <div className="war-ledger__scroll"><table>
+          <thead><tr><th scope="col">Warrior</th><th scope="col">Attacks</th><th scope="col">Scoring stars</th><th scope="col">Scoring bases</th><th scope="col">Rating change</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.uid} data-player={row.uid === playerUid}>
+            <th scope="row">{row.name}{row.uid === playerUid && <small> · You</small>}</th>
+            <td>{row.attacks}</td><td>{row.stars}</td><td>{row.scoring_bases}</td>
+            <td><RatingChange rating={row.rating} /></td>
+          </tr>)}</tbody>
+        </table></div> : <p className="battle-muted">No contributions recorded for this clan.</p>}
+      </section>
+    </div>
+  );
+}
