@@ -121,9 +121,9 @@
 
 @media (min-width: 741px) {
   .rank-profile-layout { grid-template-areas: "history progress" "history recent"; grid-template-rows: max-content 1fr; }
-  .rank-profile-layout > [aria-labelledby="rating-history-title"] { grid-area: history; }
+  .rank-profile-layout > .rank-history { grid-area: history; }
   .rank-profile-layout > [aria-labelledby="progress-title"] { grid-area: progress; }
-  .rank-profile-layout > [aria-labelledby="recent-wars-title"] { grid-area: recent; }
+  .rank-profile-layout > .rank-recent-wars { grid-area: recent; }
 }
 @media (max-width: 740px) {
   .rank-profile-layout { grid-template-columns: minmax(0, 1fr); }
@@ -141,4 +141,36 @@
   .rank-podium { gap: 6px; }
   .rank-podium a { padding: 7px; }
   .rank-podium a > div { display: grid; justify-items: center; }
+}
+
+.rank-compare > summary {
+  color: #edc088; cursor: pointer; font: 800 1.45rem/1.2 var(--font-display);
+}
+.rank-compare__controls {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end; gap: 10px; margin-top: 14px;
+}
+.rank-compare__controls label { display: grid; min-width: 0; gap: 4px; font-size: .82rem; }
+.rank-compare__controls select {
+  width: 100%; min-width: 0; min-height: 42px; padding: 6px 9px;
+  color: var(--color-ink); background: #10141b; border: 1px solid #485263; border-radius: 5px;
+}
+.rank-compare__gap { margin-block: 12px; color: #edc088; font-size: .88rem; }
+.rank-compare__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rank-compare__warrior {
+  display: grid; min-width: 0; gap: 10px; padding: clamp(10px, 1.5vw, 16px);
+  background: #11151c; border: 1px solid #3d4450; border-radius: 8px;
+}
+.rank-compare__warrior header { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.rank-compare__warrior header div { min-width: 0; overflow-wrap: anywhere; }
+.rank-compare__warrior h3 { color: var(--color-ink); font: 800 1.5rem/1.2 var(--font-display); }
+.rank-compare__warrior header p { color: var(--color-ink-2); font-size: .8rem; }
+.rank-compare__warrior h4 { color: var(--color-ink); font: 800 1.15rem/1.2 var(--font-display); }
+.rank-compare__warrior .rank-war-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; }
+.rank-compare__warrior .rank-war-list__delta { grid-column: 2; }
+.rank-compare__warrior .rank-war-row > svg { justify-self: end; }
+@media (max-width: 740px) {
+  .rank-compare__grid { grid-template-columns: minmax(0, 1fr); }
+  .rank-compare__controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rank-compare__controls button { grid-column: 1 / -1; justify-self: start; }
 }
