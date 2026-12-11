@@ -91,24 +91,35 @@ function JoinActions({ invite, busy, onInvite, onCreate }) {
   );
 }
 
+function InviteLink({ invite }) {
+  const [copyStatus, setCopyStatus] = useState("");
+
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(invite);
+      setCopyStatus("Link copied");
+    } catch {
+      setCopyStatus("Select and copy the link above.");
+    }
+  }
+
+  return <div className="lobby-invite">
+    <input aria-label="Clan invite link" readOnly value={invite} onFocus={(event) => event.target.select()} />
+    <button className="btn-secondary" type="button" onClick={copyInvite}>Copy</button>
+    <span className="battle-muted" role="status">{copyStatus || "Invite valid for 24 hours."}</span>
+  </div>;
+}
+
 function ClanRoster({ lobby, working, onInvite }) {
   const { clan, roster, player } = lobby;
   const [invite, setInvite] = useState("");
-  const [copyStatus, setCopyStatus] = useState("");
   return (
     <section className="lobby-panel" aria-labelledby="roster-title">
       <div className="lobby-panel__top">
         <div><h2 id="roster-title">Roster</h2><p className="battle-muted">{roster.length} / {clan.max_members} members</p></div>
         <button className="btn-secondary" type="button" disabled={working} onClick={() => onInvite(setInvite)}>Get invite link</button>
       </div>
-      {invite && <div className="lobby-invite">
-        <input aria-label="Clan invite link" readOnly value={invite} onFocus={(event) => event.target.select()} />
-        <button className="btn-secondary" type="button" onClick={async () => {
-          try { await navigator.clipboard.writeText(invite); setCopyStatus("Link copied"); }
-          catch { setCopyStatus("Select and copy the link above."); }
-        }}>Copy</button>
-        <span className="battle-muted" role="status">{copyStatus || "Invite valid for 24 hours."}</span>
-      </div>}
+      {invite && <InviteLink key={invite} invite={invite} />}
       <ul className="lobby-roster">
         {roster.map((member) => <li key={member.uid}>
           <span className="lobby-avatar" aria-hidden="true">{member.name.slice(0, 2).toUpperCase()}</span>
