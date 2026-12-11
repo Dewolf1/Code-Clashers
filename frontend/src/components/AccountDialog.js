@@ -9,7 +9,7 @@ import "@/styles/account-dialog.css";
 
 export default function AccountDialog() {
   const dialog = useRef(null);
-  const { user, refreshUser } = useUser();
+  const { user } = useUser();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [create, setCreate] = useState(false);
@@ -36,11 +36,10 @@ export default function AccountDialog() {
           await api.register({uid, email: email || "", username: displayName || email?.split("@")[0] || "Warrior", avatar_url: photoURL || ""});
         }
       }
-      await refreshUser();
-      // Discard the previous player's mounted pages, drafts and live streams.
-      window.location.reload();
+      dialog.current?.close();
     } catch (err) {
       setError(demoMode ? err.message : "Account change failed. Check your sign-in details or try again.");
+    } finally {
       setBusy(false);
     }
   }

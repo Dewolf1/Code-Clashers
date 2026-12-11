@@ -1,13 +1,7 @@
 "use client";
 
-/**
- * UserContext — Dynamic authenticated warrior identity.
- * In DEBUG mode: reads coc_auth_token from localStorage (default: "dev_warrior_01").
- * Provides ELO, rank tier, uid, and refreshUser() across all components.
- */
-
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { demoMode } from "@/lib/session";
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
+import { watchWarrior } from "@/lib/session";
 import { api, type UserProfile } from "@/lib/api";
 import { rankProgress } from "@/lib/rank";
 
@@ -17,36 +11,47 @@ type Identity = {
 };
 const UserContext = createContext<Identity | null>(null);
 
-export function UserProvider({ children }: { children: React.ReactNode }) {
+function WarriorScope({ warrior, children }: { warrior: string | null | undefined; children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [elo, setElo] = useState(1200);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(warrior !== null);
+  const revision = useRef(0);
 
-  const refreshUser = useCallback(() => {
-    return api.getMe()
-      .then((profile) => {
-        setElo(profile.elo_rating ?? 1200);
-        setUser(profile);
-      })
-      .catch(() => {
-        setUser(null);
-        setElo(1200);
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const refreshUser = useCallback(async () => {
+    if (!warrior) return;
+
+    const request = ++revision.current;
+    try {
+      const profile = await api.getMe();
+      if (request === revision.current) setUser(profile.uid === warrior ? profile : null);
+    } catch {
+      if (request === revision.current) setUser(null);
+    } finally {
+      if (request === revision.current) setLoading(false);
+    }
+  }, [warrior]);
 
   useEffect(() => {
-    refreshUser();
+    void refreshUser();
+    return () => { revision.current += 1; };
   }, [refreshUser]);
 
-  const uid = user?.uid || (demoMode ? "dev_warrior_01" : "");
-  const tier = rankProgress(elo);
-
+  const elo = user?.elo_rating ?? 1200;
   return (
-    <UserContext.Provider value={{ user, uid, elo, tier, loading, refreshUser }}>
+    <UserContext.Provider value={{ user, uid: user?.uid ?? "", elo, tier: rankProgress(elo), loading, refreshUser }}>
       {children}
     </UserContext.Provider>
   );
+}
+
+export function UserProvider({ children }: { children: React.ReactNode }) {
+  const [warrior, setWarrior] = useState<string | null>();
+
+  useEffect(() => watchWarrior(setWarrior), []);
+
+  // Recreate account-specific pages and streams whenever the session owner changes.
+  return <WarriorScope key={warrior == null ? String(warrior) : `warrior:${warrior}`} warrior={warrior}>
+    {children}
+  </WarriorScope>;
 }
 
 export function useUser() {
@@ -54,4 +59,3 @@ export function useUser() {
   if (!ctx) throw new Error("useUser must be used inside <UserProvider>");
   return ctx;
 }
-
