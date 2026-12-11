@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search, Trophy, UserRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { useUser } from "@/context/UserContext";
+import WarriorComparison from "./WarriorComparison";
 import LeaderboardTable, { standingUrl } from "./LeaderboardTable";
 import { RankBadge, RankCrest } from "./RankIdentity";
 import "@/styles/competition.css";
@@ -55,6 +56,7 @@ export default function Rankings({ clans }) {
                 <h2>{entry.name}</h2><p><b>{entry.elo_rating}</b> ELO</p></Link>
             </li>)}
           </ol>}
+          {!clans && entries.length >= 2 && <WarriorComparison entries={entries} />}
           <section className="rank-panel">
             <div className="rank-section-head">
               <div><h2>{clans ? "Clan Rankings" : "Player Rankings"}</h2>

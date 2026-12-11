@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Flag, Trophy } from "lucide-react";
 import { api } from "@/lib/api";
@@ -26,12 +26,13 @@ function NextRank({ profile }) {
   </section>;
 }
 
-function ProfileHistory({ history, rating }) {
-  const recorded = history.filter((row) => competitiveDate(row.timestamp));
+export function ProfileHistory({ history, rating, heading: Heading = "h2" }) {
+  const titleId = useId();
+  const recorded = history?.filter((row) => Number.isFinite(row.elo) && competitiveDate(row.timestamp)) ?? [];
   const first = recorded[0];
   const timeline = first ? [{ timestamp: null, elo: first.elo - (first.delta ?? 0), delta: null }, ...recorded] : [];
-  return <section className="rank-panel" aria-labelledby="rating-history-title">
-    <div className="rank-section-head"><h2 id="rating-history-title">ELO History</h2><span className="battle-muted">{rating} ELO</span></div>
+  return <section className="rank-panel rank-history" aria-labelledby={titleId}>
+    <div className="rank-section-head"><Heading id={titleId}>ELO History</Heading><span className="battle-muted">{rating} ELO</span></div>
     {timeline.length ? <>
       <EloChart history={timeline} />
       <details className="rank-rating-log"><summary>Rating log</summary>
@@ -40,14 +41,15 @@ function ProfileHistory({ history, rating }) {
           <span>{row.elo} ELO</span><RatingDelta value={row.delta} />
         </li>)}</ul>
       </details>
-    </> : <p className="battle-muted">The first ranked war will appear here when its rating settles.</p>}
+    </> : <p className="battle-muted">No recorded rating history.</p>}
   </section>;
 }
 
-function RecentWars({ wars }) {
-  return <section className="rank-panel" aria-labelledby="recent-wars-title">
-    <div className="rank-section-head"><h2 id="recent-wars-title"><Flag size={19} aria-hidden="true" /> Recent War Results</h2></div>
-    {wars.length ? <ul className="rank-war-list">{wars.map((war) => {
+export function RecentWars({ wars, heading: Heading = "h2" }) {
+  const titleId = useId();
+  return <section className="rank-panel rank-recent-wars" aria-labelledby={titleId}>
+    <div className="rank-section-head"><Heading id={titleId}><Flag size={19} aria-hidden="true" /> Recent War Results</Heading></div>
+    {wars?.length ? <ul className="rank-war-list">{wars.map((war) => {
       const details = <>
         <span className="rank-outcome" data-outcome={war.outcome}>{OUTCOMES[war.outcome]}</span>
         <div className="rank-war-list__teams">
@@ -62,7 +64,7 @@ function RecentWars({ wars }) {
           ? <Link href={battleMapUrl(war.war_id)} className="rank-war-row">{details}<ArrowRight size={17} aria-hidden="true" /></Link>
           : <div className="rank-war-row">{details}</div>}
       </li>;
-    })}</ul> : <p className="battle-muted">No completed ranked wars to show.</p>}
+    })}</ul> : <p className="battle-muted">{wars ? "No completed ranked wars to show." : "Recent war results are unavailable."}</p>}
   </section>;
 }
 
