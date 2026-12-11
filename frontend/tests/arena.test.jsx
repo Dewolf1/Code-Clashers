@@ -114,9 +114,8 @@ it("refreshes profile and tier after changing warriors", async () => {
     return <button onClick={refreshUser}>{uid} {tier.label}</button>;
   }
   render(<UserProvider><Identity /></UserProvider>);
-  const first = await screen.findByText("dev_warrior_01 Platinum");
-  selectWarrior("omega_01");
-  await userEvent.click(first);
+  await screen.findByText("dev_warrior_01 Platinum");
+  act(() => selectWarrior("omega_01"));
   await screen.findByText("dev_omega_01 Platinum");
 });
 
