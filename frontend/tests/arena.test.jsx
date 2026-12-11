@@ -39,6 +39,26 @@ it("counts down through the danger threshold and stops at zero", () => {
   expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(false);
 });
 
+it("resets timer when deadline is removed or invalid and resumes on valid replacement", () => {
+  vi.useFakeTimers();
+  const { container, rerender } = render(<BattleTimer targetTime={Date.now() + 120000} />);
+  screen.getByText("00:02:00");
+  expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(true);
+
+  rerender(<BattleTimer targetTime={null} />);
+  screen.getByText("00:00:00");
+  expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(false);
+
+  rerender(<BattleTimer targetTime="not-a-valid-date" />);
+  screen.getByText("00:00:00");
+  expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(false);
+
+  rerender(<BattleTimer targetTime={Date.now() + 600000} />);
+  screen.getByText("00:10:00");
+  act(() => vi.advanceTimersByTime(2000));
+  screen.getByText("00:09:58");
+});
+
 it("orders standings, maps tiers and completes the animated rating", () => {
   vi.useFakeTimers();
   render(<LeaderboardTable entries={[{rank:2,uid:"b",name:"River",elo_rating:1200},

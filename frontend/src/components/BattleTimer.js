@@ -2,24 +2,34 @@
 
 import React, { useEffect, useState } from "react";
 
+const RESET_TIME_LEFT = { hours: 0, minutes: 0, seconds: 0, isExpired: true, isCritical: false };
+
 /**
  * BattleTimer Component
  * Esports digital HUD countdown clock styled with Saira Condensed 800.
  * Includes tactical bevel bezel, dynamic urgency aura, and critical hazard alert.
  */
 export default function BattleTimer({ targetTime, label = "Time Remaining", warningSeconds = 300 }) {
-  const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0, isExpired: false, isCritical: false });
+  const [timeLeft, setTimeLeft] = useState(RESET_TIME_LEFT);
 
   useEffect(() => {
-    if (!targetTime) return;
+    if (targetTime == null || targetTime === "") {
+      setTimeLeft(RESET_TIME_LEFT);
+      return;
+    }
+
+    const target = new Date(targetTime).getTime();
+    if (!Number.isFinite(target)) {
+      setTimeLeft(RESET_TIME_LEFT);
+      return;
+    }
 
     function calculate() {
-      const target = new Date(targetTime).getTime();
       const now = Date.now();
       const diff = Math.max(0, target - now);
 
       if (diff === 0) {
-        setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true, isCritical: false });
+        setTimeLeft(RESET_TIME_LEFT);
         return;
       }
 
@@ -72,4 +82,3 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
     </div>
   );
 }
-
