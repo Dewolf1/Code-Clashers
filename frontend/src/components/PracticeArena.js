@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Braces, Check, ChevronRight, Layers, Search } from "lucide-react";
+import { ArrowRight, Bookmark, Braces, Check, ChevronRight, Layers, Search } from "lucide-react";
 import { api } from "@/lib/api";
 import PracticeDifficulty from "./PracticeDifficulty";
 import { useUser } from "@/context/UserContext";
 import { DIFFICULTIES, lastPracticeDraft, practiceDraftKey, practiceMatches, verdictLabel } from "@/lib/practice";
 import "@/styles/practice.css";
 
-function ChallengeRow({ challenge, progress, hasDraft }) {
-  return <li><Link href={`/problems/${encodeURIComponent(challenge.problem_id)}`} className="practice-challenge">
+function ChallengeRow({ challenge, progress, hasDraft, saved, onBookmark }) {
+  return <li className="practice-challenge-row"><Link href={`/problems/${encodeURIComponent(challenge.problem_id)}`} className="practice-challenge">
     <span className="practice-challenge__icon" data-solved={Boolean(progress?.solved)}>
       {progress?.solved ? <Check size={19} aria-hidden="true" /> : <Braces size={18} aria-hidden="true" />}
     </span>
@@ -22,13 +22,38 @@ function ChallengeRow({ challenge, progress, hasDraft }) {
     <PracticeDifficulty difficulty={challenge.difficulty} />
     <span className="practice-challenge__status">{progress?.solved ? "Solved" : hasDraft ? "Draft saved" : progress?.attempts ? verdictLabel(progress.last_status) : "New"}</span>
     <ChevronRight size={17} aria-hidden="true" />
-  </Link></li>;
+  </Link>
+    {onBookmark && <button className="practice-bookmark" type="button"
+      aria-label={`Bookmark ${challenge.title}`} aria-pressed={saved}
+      title={saved ? "Remove bookmark" : "Bookmark challenge"}
+      onClick={() => onBookmark(challenge.problem_id)}>
+      <Bookmark size={18} fill={saved ? "currentColor" : "none"} aria-hidden="true" />
+    </button>}
+  </li>;
+}
+
+function readBookmarks(storageKey) {
+  if (!storageKey) return new Set();
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey));
+    return new Set(Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
 }
 
 export default function PracticeArena() {
-  const params = useSearchParams();
   const { user, loading } = useUser();
   const uid = user?.uid;
+  return <PracticeCatalog key={uid} uid={uid} loading={loading} />;
+}
+
+function PracticeCatalog({ uid, loading }) {
+  const params = useSearchParams();
+  const storageKey = uid ? `coc:practice:bookmarks:${uid}` : null;
+  const [bookmarks, setBookmarks] = useState(() => readBookmarks(storageKey));
+  const [bookmarkError, setBookmarkError] = useState(false);
+  const savedToggle = useRef(null);
   const [catalog, setCatalog] = useState(null);
   const [progress, setProgress] = useState(null);
   const [drafts, setDrafts] = useState(null);
@@ -70,6 +95,7 @@ export default function PracticeArena() {
     return () => { active = false; };
   }, [uid, loading, retry, catalog]);
 
+  const savedOnly = Boolean(uid) && params.get("saved") === "1";
   const query = params.get("q") || "";
   const difficulty = DIFFICULTIES.includes(params.get("difficulty")) ? params.get("difficulty") : "";
   const progressFilter = ["solved", "unsolved"].includes(params.get("status")) ? params.get("status") : "";
@@ -78,7 +104,7 @@ export default function PracticeArena() {
   const byChallenge = new Map(progressEntries.map((item) => [item.problem_id, item]));
   const all = current?.items || [];
   const canFilterProgress = progress?.uid === uid && progress?.available;
-  const filtered = all.filter((item) => practiceMatches(item, query, difficulty, canFilterProgress ? progressFilter : "", Boolean(byChallenge.get(item.problem_id)?.solved)))
+  const filtered = all.filter((item) => (!savedOnly || bookmarks.has(item.problem_id)) && practiceMatches(item, query, difficulty, canFilterProgress ? progressFilter : "", Boolean(byChallenge.get(item.problem_id)?.solved)))
     .sort((a, b) => DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty) || a.title.localeCompare(b.title));
   const solved = all.filter((item) => byChallenge.get(item.problem_id)?.solved).length;
   const resume = all.find((item) => drafts?.uid === uid && item.problem_id === drafts?.last);
@@ -88,6 +114,20 @@ export default function PracticeArena() {
     if (value) next.set(key, value);
     else next.delete(key);
     window.history.replaceState(null, "", `/problems${next.size ? `?${next}` : ""}`);
+  }
+
+  function toggleBookmark(problemId) {
+    const next = new Set(bookmarks);
+    const removing = next.delete(problemId);
+    if (!removing) next.add(problemId);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify([...next]));
+      if (removing && savedOnly) savedToggle.current?.focus();
+      setBookmarks(next);
+      setBookmarkError(false);
+    } catch {
+      setBookmarkError(true);
+    }
   }
 
   return <div className="arena-container practice-page">
@@ -114,7 +154,12 @@ export default function PracticeArena() {
           <option value="">All challenges</option><option value="solved">Solved</option><option value="unsolved">Unsolved</option>
         </select>
       </label>
+      {uid && <button className="practice-bookmark practice-saved-filter" type="button"
+        ref={savedToggle} aria-pressed={savedOnly} onClick={() => filter("saved", savedOnly ? "" : "1")}>
+        <Bookmark size={16} aria-hidden="true" /> Saved
+      </button>}
     </section>
+    {bookmarkError && <p className="battle-notice" role="alert">Could not update bookmarks. Check that this browser allows local storage.</p>}
 
     {!current ? <p className="practice-empty battle-muted" role="status">Loading challenges…</p>
       : current.error ? <p className="battle-notice" role="alert">Challenges are unavailable. <button onClick={() => setRetry((value) => value + 1)}>Retry</button></p> : <>
@@ -126,8 +171,15 @@ export default function PracticeArena() {
               : progress && <span className="battle-muted">{uid ? "Saved progress unavailable" : "Solve tracking requires an active session"}</span>}
           </header>
           {filtered.length ? <ul>{filtered.map((challenge) => <ChallengeRow key={challenge.problem_id}
-            challenge={challenge} progress={byChallenge.get(challenge.problem_id)} hasDraft={drafts?.uid === uid && drafts?.ids.has(challenge.problem_id)} />)}</ul>
-            : <p className="practice-empty battle-muted">{all.length ? "No challenges match these filters." : "No challenges available yet."}</p>}
+            challenge={challenge} progress={byChallenge.get(challenge.problem_id)}
+            hasDraft={drafts?.uid === uid && drafts?.ids.has(challenge.problem_id)}
+            saved={bookmarks.has(challenge.problem_id)} onBookmark={uid ? toggleBookmark : null} />)}</ul>
+            : <p className="practice-empty battle-muted">{
+              !all.length ? "No challenges available yet."
+                : savedOnly && !bookmarks.size ? "No bookmarks yet. Turn off Saved and bookmark a challenge to find it here."
+                : savedOnly ? "No bookmarked challenges match these filters."
+                : "No challenges match these filters."
+            }</p>}
         </section>
       </>}
   </div>;
