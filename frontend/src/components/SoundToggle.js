@@ -24,7 +24,8 @@ export default function SoundToggle() {
       onClick={handleToggle}
       className="p-2 rounded-md bg-[var(--color-paper-2)] border border-[var(--color-rule)] text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:border-[var(--color-rule-2)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
       title={muted ? "Unmute sound effects" : "Mute sound effects"}
-      aria-label={muted ? "Audio muted, click to unmute" : "Audio active, click to mute"}
+      aria-label="Mute sound effects"
+      aria-pressed={muted}
     >
       {muted ? (
         // Muted Speaker SVG
