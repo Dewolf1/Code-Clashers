@@ -24,7 +24,7 @@
   background: #171b23; border: 1px solid #414855; border-radius: 9px; min-width: 0;
 }
 .practice-filters {
-  display: grid; grid-template-columns: minmax(150px, 1fr) auto auto;
+  display: grid; grid-template-columns: minmax(150px, 1fr) auto auto auto;
   gap: 10px; align-items: end; padding: 11px;
 }
 .practice-search {
@@ -54,6 +54,19 @@
 .practice-overall { display: grid; gap: 4px; color: #a5e5b9; font-size: .81rem; }
 .practice-overall progress { width: 100%; min-width: 100px; height: 6px; accent-color: #a5e5b9; }
 .practice-catalog li + li, .practice-catalog ul { border-top: 1px solid #373e49; }
+.practice-challenge-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.practice-bookmark {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 40px; min-height: 40px; margin-right: 10px;
+  padding: 6px 9px; border: 1px solid #4a5261; border-radius: 5px;
+  background: #11151c; color: var(--color-ink-2); font-size: .81rem;
+}
+.practice-bookmark:hover, .practice-bookmark:focus-visible { border-color: #edc088; }
+.practice-bookmark[aria-pressed="true"] { border-color: #caa075; color: #f3cea7; background: #3a2a20; }
+.practice-saved-filter { margin-right: 0; justify-self: start; }
 .practice-challenge {
   display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(65px, auto) minmax(94px, auto) auto;
   align-items: center; gap: 11px; padding: 10px clamp(10px, 2vw, 21px);
