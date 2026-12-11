@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Crosshair, Film, Pause, Play, SkipBack, SkipForward, Sparkles, Swords } from "lucide-react";
+import { ArrowLeft, Crosshair, Film, Link2, Pause, Play, SkipBack, SkipForward, Sparkles, Swords } from "lucide-react";
 import { api } from "@/lib/api";
-import { baseKey, bestAttack, battleActivity, battleMapUrl, replayFrame, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { baseKey, bestAttack, battleActivity, battleMapUrl, replayFrame, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 import BattleTerritory from "./BattleTerritory";
 import StarRating from "./StarRating";
 import "@/styles/war-archive.css";
@@ -76,7 +76,30 @@ function Timeline({ events, step, onStep }) {
   </section>;
 }
 
-function ReplayPlayer({ war, eventId }) {
+function ReplayShare({ path }) {
+  const [status, setStatus] = useState(null);
+
+  async function copyLink() {
+    const url = new URL(path, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus({ message: "Replay link copied." });
+    } catch {
+      setStatus({ message: "Select and copy the replay link below.", url });
+    }
+  }
+
+  return <div className="replay-share">
+    <button className="btn-secondary" type="button" onClick={copyLink}>
+      <Link2 size={16} aria-hidden="true" /> Copy replay link
+    </button>
+    <span className="battle-muted" role="status">{status?.message}</span>
+    {status?.url && <input aria-label="Replay link" type="url" readOnly value={status.url}
+      onFocus={(event) => event.currentTarget.select()} />}
+  </div>;
+}
+
+function ReplayPlayer({ war, warId, eventId }) {
   const activity = battleActivity(war);
   const events = activity.filter((entry) => entry.at !== null).sort((a, b) => a.at - b.at);
   const undated = activity.filter((entry) => entry.at === null);
@@ -91,6 +114,8 @@ function ReplayPlayer({ war, eventId }) {
   const best = target && bestAttack(target, frame);
   const spells = target ? spellsForBase(frame, target) : [];
   const atEnd = step === events.length;
+  const sharePath = replayUrl(warId, event?.id);
+  const missingEvent = eventId && !events.some((entry) => entry.id === eventId);
 
   useEffect(() => {
     if (!playing || atEnd) return;
@@ -107,6 +132,7 @@ function ReplayPlayer({ war, eventId }) {
   }
 
   return <>
+    {missingEvent && <p className="battle-notice" role="status">That replay action is unavailable. Replay opened at the beginning.</p>}
     {undated.length > 0 && <details className="replay-undated">
       <summary>{undated.length} recorded {undated.length === 1 ? "action has" : "actions have"} no timestamp</summary>
       <p className="battle-muted">Playback scores use dated actions only. The match recap shows the official final score.</p>
@@ -135,6 +161,7 @@ function ReplayPlayer({ war, eventId }) {
         <label className="replay-controls__speed">Speed<select aria-label="Speed" value={speed} onChange={(change) => setSpeed(Number(change.target.value))}>
           {[1, 2, 4].map((value) => <option key={value} value={value}>{value}×</option>)}
         </select></label>
+        <ReplayShare key={sharePath} path={sharePath} />
       </section>
       <div className="replay-layout">
         <section className="battle-field" aria-label="Replay battlefield">
@@ -183,6 +210,6 @@ export default function WarReplay({ warId, eventId }) {
       : !war ? <p className="battle-notice" role="alert">{current.error.status === 404 ? "This war is unavailable." : "The replay could not load."}
         {current.error.status !== 404 && <> <button onClick={() => setRetry((value) => value + 1)}>Retry</button></>}</p>
       : war.status !== "ended" ? <p className="battle-muted archive-empty">Replay opens after the war ends. <Link href={battleMapUrl(warId)} className="battle-text-link">Open live War Room</Link></p>
-      : <ReplayPlayer war={war} eventId={eventId} />}
+      : <ReplayPlayer war={war} warId={warId} eventId={eventId} />}
   </div>;
 }

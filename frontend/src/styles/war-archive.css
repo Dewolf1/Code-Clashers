@@ -74,6 +74,14 @@
 .replay-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; }
 .replay-controls__buttons { display: flex; gap: 6px; }
 .replay-controls__buttons button { min-height: 38px; gap: 6px; padding-inline: 10px; }
+.replay-share { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.replay-share button { min-height: 38px; gap: 6px; }
+.replay-share span { font-size: .75rem; }
+.replay-share input {
+  flex: 1 1 100%; min-width: 0; padding: 8px;
+  color: var(--color-ink); background: var(--color-paper);
+  border: 1px solid var(--color-rule); border-radius: 6px;
+}
 .replay-controls button:disabled { opacity: .45; cursor: default; }
 .replay-controls__seek span { display: flex; justify-content: space-between; gap: 4px; }
 .replay-controls__seek input { width: 100%; accent-color: #edc088; }
