@@ -10,7 +10,11 @@ class SoundEngine {
     this.isMuted = false;
 
     if (typeof window !== "undefined") {
-      this.isMuted = localStorage.getItem("coc_sound_muted") === "true";
+      try {
+        this.isMuted = window.localStorage.getItem("coc_sound_muted") === "true";
+      } catch {
+        // Keep the default when browser storage is unavailable.
+      }
     }
   }
 
@@ -29,7 +33,11 @@ class SoundEngine {
   toggleMute() {
     this.isMuted = !this.isMuted;
     if (typeof window !== "undefined") {
-      localStorage.setItem("coc_sound_muted", String(this.isMuted));
+      try {
+        window.localStorage.setItem("coc_sound_muted", String(this.isMuted));
+      } catch {
+        // The in-memory preference still applies for the current page.
+      }
     }
     return this.isMuted;
   }
