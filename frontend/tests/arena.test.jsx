@@ -71,7 +71,7 @@ it("orders standings, maps tiers and completes the animated rating", () => {
   screen.getByText("1700");
 });
 
-it("authenticates clan chat, appends one copy of each event and disconnects", async () => {
+it("authenticates clan chat, ignores malformed frames, deduplicates events and disconnects", async () => {
   let socket;
   vi.stubGlobal("WebSocket", class {
     static OPEN = 1;
@@ -87,13 +87,24 @@ it("authenticates clan chat, appends one copy of each event and disconnects", as
   await socket.onopen();
   expect(socket.send).toHaveBeenCalledWith(JSON.stringify({token:"dev_omega_01"}));
   act(() => {
-    for (const frame of [{type:"connected"}, {type:"chat",sender:"Ally",text:"Ready"},
-      ...Array(2).fill({type:"event",id:"1",text:"Base 3 · 2 stars"})]) {
-      socket.onmessage({data:JSON.stringify(frame)});
+    for (const data of [
+      "{broken", "null", "42", "[]", new ArrayBuffer(2),
+      JSON.stringify({ type: "unknown", text: "Unsupported frame" }),
+      JSON.stringify({ type: "chat", sender: "Ally", text: { invalid: true } }),
+      JSON.stringify({ type: "chat", sender: { invalid: true }, text: "Invalid sender" }),
+      JSON.stringify({ type: "event", id: {}, text: "Invalid event ID" }),
+      ...[
+        { type: "connected" },
+        { type: "chat", sender: "Ally", text: "Ready" },
+        ...Array(2).fill({ type: "event", id: "1", text: "Base 3 · 2 stars" }),
+      ].map((frame) => JSON.stringify(frame)),
+    ]) {
+      socket.onmessage({ data });
     }
   });
   screen.getByText("Ready");
   screen.getByText("Base 3 · 2 stars");
+  expect(screen.getByRole("log").querySelectorAll(".prep-message")).toHaveLength(2);
   await userEvent.click(toggle);
   expect(socket.close).toHaveBeenCalled();
   expect(screen.queryByRole("log")).toBeNull();
