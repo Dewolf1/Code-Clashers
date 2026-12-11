@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { sessionToken } from "@/lib/session";
 import { MessageSquare, Send } from "lucide-react";
 
 const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/^http/, "ws");
@@ -21,15 +22,20 @@ export default function WarChatHUD({ warId, uid, inline = false }) {
     function connect() {
       const ws = new WebSocket(`${WS_BASE}/wars/${encodeURIComponent(warId)}/clan-comms`);
       socket.current = ws;
-      ws.onopen = () => ws.send(JSON.stringify({
-        token: localStorage.getItem("coc_auth_token") || "dev_warrior_01",
-      }));
+      ws.onopen = async () => {
+        try {
+          const token = await sessionToken();
+          if (!disposed && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ token }));
+        } catch {
+          ws.close();
+        }
+      };
       ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
         if (message.type === "connected") {
           setStatus("Online");
           attempts = 0;
-        } else if (message.type === "chat") {
+        } else if (message.type === "chat" || message.type === "event") {
           setMessages((current) => message.id && current.some((item) => item.id === message.id)
             ? current : [...current.slice(-49), message]);
         }
@@ -77,7 +83,7 @@ export default function WarChatHUD({ warId, uid, inline = false }) {
         <div className="prep-transcript" ref={transcript} role="log" aria-label="Clan messages">
           {messages.length === 0 && <p className="battle-muted">Share your attack plans with your clan.</p>}
           {messages.map((message, index) => <div className="prep-message" key={message.id || `${message.ts}-${index}`} data-own={message.uid === uid}>
-            <strong>{message.sender}</strong><p>{message.text}</p>
+            <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? "⚡ War report" : message.sender}</strong><p>{message.text}</p>
           </div>)}
         </div>
         <form className="prep-chat__form" onSubmit={send}>

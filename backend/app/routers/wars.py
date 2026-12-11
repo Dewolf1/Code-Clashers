@@ -41,8 +41,8 @@ router = APIRouter()
 _war_event_queues: dict[str, list[asyncio.Queue]] = {}
 
 
-def publish_war_event(war_id: str, event: dict):
-    """Broadcast an event to all connected spectators of a war via SSE."""
+async def publish_war_event(war_id: str, event: dict):
+    """Forward only public war events, never clan chat or private recon."""
     queues = _war_event_queues.get(war_id, [])
     payload = f"data: {json.dumps(event)}\n\n"
     for q in list(queues):
@@ -50,6 +50,21 @@ def publish_war_event(war_id: str, event: dict):
             q.put_nowait(payload)
         except Exception:
             pass
+
+
+    await ws_manager.push_event(war_id, event)
+    labels = {
+        "attack_result": f"Base {event.get('slot')} · {event.get('stars')} stars",
+        "spell_cast": f"{event.get('spell_type')} cast on base {event.get('target_slot')}",
+        "demo_reset": "Demo war reset",
+        "phase_changed": f"War phase · {event.get('phase')}",
+    }
+    if event["type"] in labels:
+        card = {"type": "event", "sender": "War report", "text": labels[event["type"]],
+                "id": str(uuid.uuid4()), "ts": time.time()}
+        for room in list(clan_chat._rooms):
+            if room.rpartition(":")[0] == war_id:
+                await clan_chat.push_event(room, card)
 
 
 # ── WebSocket Bidirectional War Chat Manager ──────────────────────────
@@ -561,7 +576,9 @@ def _read_war(war_id: str, uid: str | None = None):
 
         updated_data, transitioned = run_atomic(db, advance)
         if transitioned:
-            publish_war_event(war_id, {"type": "phase_changed", "phase": updated_data["status"]})
+            asyncio.get_running_loop().create_task(
+                publish_war_event(war_id, {"type": "phase_changed", "phase": updated_data["status"]})
+            )
 
     if updated_data["status"] == WarStatus.ENDED and "contributions" not in updated_data:
         rows = war_engine.war_contributions(updated_data)
@@ -663,7 +680,7 @@ async def reset_demo_war(war_id: str):
     war_data.update(scores)
     war_ref.set(war_data)
 
-    publish_war_event(war_id, {"type": "demo_reset", "war_id": war_id, "timestamp": time.time()})
+    await publish_war_event(war_id, {"type": "demo_reset", "war_id": war_id, "timestamp": time.time()})
 
     return DemoResetResponse(
         war_id=war_id,
@@ -915,7 +932,7 @@ async def cast_war_spell(
 
     result, created = _update_war_tactics(war_id, current_user["uid"], cast)
     if created and spell_type != "recon":
-        publish_war_event(war_id, {"type": "spell_cast", "spell_type": spell_type,
+        await publish_war_event(war_id, {"type": "spell_cast", "spell_type": spell_type,
                                   "target_slot": target_slot, "timestamp": time.time()})
     return result
 

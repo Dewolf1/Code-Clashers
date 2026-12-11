@@ -12,36 +12,38 @@
 
 import { useState, useEffect, useRef } from "react";
 
-function easeOutQuad(t) {
+function easeOutQuad(t: number) {
   return t * (2 - t);
 }
 
-export function useCountUp(target, duration = 900, enabled = true) {
+export function useCountUp(target: number, duration = 900, enabled = true) {
   const [count, setCount] = useState(0);
-  const rafRef = useRef(null);
-  const startRef = useRef(null);
+  const rafRef = useRef<number | null>(null);
+  const startRef = useRef<number | null>(null);
   const prevTargetRef = useRef(0);
 
   useEffect(() => {
     if (!enabled) {
+      prevTargetRef.current = target;
       setCount(target);
       return;
     }
 
     const startValue = prevTargetRef.current;
-    prevTargetRef.current = target;
+
 
     if (startValue === target) return;
 
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     startRef.current = null;
 
-    const animate = (timestamp) => {
-      if (!startRef.current) startRef.current = timestamp;
+    const animate = (timestamp: number) => {
+      if (startRef.current === null) startRef.current = timestamp;
       const elapsed = timestamp - startRef.current;
       const progress = Math.min(elapsed / duration, 1);
       const eased = easeOutQuad(progress);
       const current = Math.round(startValue + (target - startValue) * eased);
+      prevTargetRef.current = current;
       setCount(current);
       if (progress < 1) {
         rafRef.current = requestAnimationFrame(animate);

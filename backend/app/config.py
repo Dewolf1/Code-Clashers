@@ -69,7 +69,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _require_production_secret(self) -> "Settings":
-        if not self.DEBUG and self.SECRET_KEY == "dev-secret-change-me":
+        if not self.DEBUG and self.SECRET_KEY.strip() in ("", "dev-secret-change-me"):
             raise ValueError(
                 "FASTAPI_SECRET_KEY must be set to a non-default value "
                 "when FASTAPI_DEBUG is false"

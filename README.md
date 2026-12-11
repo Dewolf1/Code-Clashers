@@ -258,7 +258,7 @@ Clash of codes/
 │   │   ├── components/                # CodeEditor, WarMap, WarChatHUD, StarRating, BattleTimer, Modals
 │   │   ├── context/                   # UserContext (dynamic ELO/UID) & ToastContext
 │   │   ├── hooks/useCountUp.js        # Animated ELO counter hook
-│   │   ├── lib/                       # api.js, firebase.js, sounds.js (Web Audio SFX)
+│   │   ├── lib/                       # api.ts, firebase.js, sounds.js (Web Audio SFX)
 │   │   └── styles/                    # tokens.css (OKLCH palette & rank metallurgy) & base.css
 │   └── package.json
 ├── docs/images/                       # README showcase graphics
@@ -284,6 +284,14 @@ Copy the template environment variables and customize if connecting Firebase or 
 cp .env.example backend/.env
 ```
 Without a configured Firestore client, the API saves local game progress in `backend/data/clash_arena.db`. Debug mode accepts `dev_*` player tokens. Use the same player token after a restart. Browser editor drafts stay on the device where you wrote them.
+
+#### Warrior accounts
+
+Open the shield icon in the navbar to switch local warriors or manage your sign-in. Development defaults to demo accounts. Use those only with a private debug API. Production builds default to Firebase and ignore stored demo tokens.
+
+For Firebase, set `NEXT_PUBLIC_AUTH_MODE=firebase` and configure `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` and `NEXT_PUBLIC_FIREBASE_APP_ID` in `frontend/.env.local` before building. Enable Email/Password and Google in Firebase Auth and authorize your frontend domain. Configure Firebase Admin credentials for the same project on the backend, set `FASTAPI_DEBUG=false` and supply a private, random `FASTAPI_SECRET_KEY`. Never expose Admin credentials to the frontend.
+
+Run `npm test` and `npm run typecheck` from `frontend/` to verify the UI and shared contracts.
 
 #### Local saves
 

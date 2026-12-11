@@ -717,7 +717,7 @@ async def submit_code(
         from app.routers.wars import publish_war_event
 
         war_stars_added = attack_entry["war_stars_added"]
-        publish_war_event(payload.war_id, {"type": "attack_result", "slot": attack_entry["target_position"],
+        await publish_war_event(payload.war_id, {"type": "attack_result", "slot": attack_entry["target_position"],
                                           "stars": stars_earned, "timestamp": time.time()})
 
     return SubmissionResponse(

@@ -53,7 +53,7 @@ async def get_current_user(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid authentication token: {str(exc)}",
+            detail="Invalid authentication token",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 

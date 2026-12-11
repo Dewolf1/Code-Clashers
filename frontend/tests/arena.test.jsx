@@ -1,0 +1,112 @@
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import StarRating from "@/components/StarRating";
+import BattleTimer from "@/components/BattleTimer";
+import LeaderboardTable from "@/components/LeaderboardTable";
+import WarChatHUD from "@/components/WarChatHUD";
+import AccountDialog from "@/components/AccountDialog";
+import { ToastProvider, toast } from "@/context/ToastContext";
+import { UserProvider, useUser } from "@/context/UserContext";
+import { api } from "@/lib/api";
+import { selectWarrior, sessionToken } from "@/lib/session";
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it.each([0,1,2,3])("lights exactly %i stars", stars => {
+  render(<StarRating stars={stars} animate />);
+  const row = screen.getByLabelText(stars + " out of 3 stars");
+  expect(row.querySelectorAll(".animate-star-slam")).toHaveLength(stars);
+  expect(row.querySelectorAll('[style*="drop-shadow"]')).toHaveLength(stars);
+});
+
+it("counts down through the danger threshold and stops at zero", () => {
+  vi.useFakeTimers();
+  const {container} = render(<BattleTimer targetTime={Date.now()+301000} />);
+  screen.getByText("00:05:01");
+  act(() => vi.advanceTimersByTime(2000));
+  screen.getByText("00:04:59");
+  expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(true);
+  act(() => vi.advanceTimersByTime(300000));
+  screen.getByText("00:00:00");
+  expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(false);
+});
+
+it("orders standings, maps tiers and completes the animated rating", () => {
+  vi.useFakeTimers();
+  render(<LeaderboardTable entries={[{rank:2,uid:"b",name:"River",elo_rating:1200},
+    {rank:1,uid:"a",name:"Ember",elo_rating:1700}]} />);
+  expect(screen.getAllByRole("row")[1].textContent).toContain("Ember");
+  screen.getByText("Champion");
+  screen.getByText("Silver");
+  act(() => vi.advanceTimersByTime(600));
+  screen.getByText("1700");
+});
+
+it("authenticates clan chat, appends one copy of each event and disconnects", async () => {
+  let socket;
+  vi.stubGlobal("WebSocket", class {
+    static OPEN = 1;
+    readyState = 1;
+    send = vi.fn();
+    close = vi.fn();
+    constructor() { socket = this; }
+  });
+  render(<WarChatHUD warId="w1" uid="dev_omega_01" />);
+  const toggle = screen.getByRole("button", {name:"Clan Comms"});
+  selectWarrior("omega_01");
+  await userEvent.click(toggle);
+  await socket.onopen();
+  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({token:"dev_omega_01"}));
+  act(() => {
+    for (const frame of [{type:"connected"}, {type:"chat",sender:"Ally",text:"Ready"},
+      ...Array(2).fill({type:"event",id:"1",text:"Base 3 · 2 stars"})]) {
+      socket.onmessage({data:JSON.stringify(frame)});
+    }
+  });
+  screen.getByText("Ready");
+  screen.getByText("Base 3 · 2 stars");
+  await userEvent.click(toggle);
+  expect(socket.close).toHaveBeenCalled();
+  expect(screen.queryByRole("log")).toBeNull();
+});
+
+it("dismisses a shared toast", async () => {
+  render(<ToastProvider />);
+  act(() => toast.success("Claimed"));
+  screen.getByText("Claimed");
+  await userEvent.click(screen.getByLabelText("Dismiss notification"));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("refreshes profile and tier after changing warriors", async () => {
+  vi.spyOn(api, "getMe").mockImplementation(async () => ({uid:await sessionToken(),elo_rating:1450}));
+  function Identity() {
+    const { uid, tier, refreshUser } = useUser();
+    return <button onClick={refreshUser}>{uid} {tier.label}</button>;
+  }
+  render(<UserProvider><Identity /></UserProvider>);
+  const first = await screen.findByText("dev_warrior_01 Platinum");
+  selectWarrior("omega_01");
+  await userEvent.click(first);
+  await screen.findByText("dev_omega_01 Platinum");
+});
+
+it("rejects invalid custom identities before saving", async () => {
+  vi.spyOn(api,"getMe").mockResolvedValue({uid:"dev_warrior_01",username:"Wolf"});
+  render(<UserProvider><AccountDialog /></UserProvider>);
+  const dialog = document.querySelector("dialog");
+  dialog.showModal = () => dialog.setAttribute("open","");
+  await userEvent.click(screen.getByLabelText("Warrior account"));
+  await userEvent.type(screen.getByLabelText("Custom warrior handle"),"bad/name");
+  await userEvent.click(screen.getByText("Switch warrior"));
+  await screen.findByRole("alert");
+  expect(localStorage.getItem("coc_auth_token")).toBeNull();
+});

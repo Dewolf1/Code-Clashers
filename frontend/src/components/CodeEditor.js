@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "@/context/ToastContext";
+
 import React, { useState, useEffect, useRef } from "react";
 import Editor from "@monaco-editor/react";
 import StarRating from "./StarRating";
@@ -456,6 +458,7 @@ export default function CodeEditor({
   onDraftChange = null,
 }) {
   const problemId = problem?.problem_id;
+  useEffect(() => { if (submissionError) toast.error(submissionError); }, [submissionError]);
   const [language, setLanguage] = useState(() => {
     const draftLanguage = readDraft(draftKey, "language");
     return Object.hasOwn(LANG_LABELS, draftLanguage) ? draftLanguage : "python";
@@ -547,6 +550,7 @@ export default function CodeEditor({
         onDraftChange?.();
       }
     } catch {
+      if (notice !== "Draft storage unavailable") toast.error("Draft storage unavailable");
       setNotice("Draft storage unavailable");
     }
   };
@@ -830,7 +834,6 @@ export default function CodeEditor({
 
       {/* ── Output Console / Test Cases Panel ── */}
       <div ref={consoleRef} className="surface-panel p-4 space-y-4 border border-[var(--color-rule-2)] rounded-lg">
-        {submissionError && <p className="battle-notice" role="alert">Submission failed. {submissionError}</p>}
         {/* Tab Headers */}
         <div className="flex items-center justify-between border-b border-[var(--color-rule)] pb-2.5">
           <div className="flex flex-wrap items-center gap-4 text-xs font-semibold uppercase tracking-wider">

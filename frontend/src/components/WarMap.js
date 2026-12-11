@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "@/context/ToastContext";
+
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import StarRating from "./StarRating";
@@ -17,7 +19,6 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
   const [trapInput, setTrapInput] = useState("-5,10,15\n10");
   const [trapOutput, setTrapOutput] = useState("0,2");
   const [isSavingTrap, setIsSavingTrap] = useState(false);
-  const [trapNotice, setTrapNotice] = useState("");
 
   // AI Fuzzer & Target Tagging States
   const [isSynthesizing, setIsSynthesizing] = useState(false);
@@ -28,7 +29,6 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
   // Clan Castle Tactical Spells State
   const [selectedSpellSlot, setSelectedSpellSlot] = useState(1);
   const [isCastingSpell, setIsCastingSpell] = useState(false);
-  const [spellMessage, setSpellMessage] = useState(null);
   const [activeSpells, setActiveSpells] = useState(war?.spells || []);
 
   // Real-Time SSE Feed
@@ -72,20 +72,14 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
     try {
       const res = await api.resetDemoWar(currentWar.war_id);
       sounds.playSuccess();
-      setSpellMessage({
-        type: "success",
-        text: `✓ ${res.message}`,
-      });
+      toast.success(`✓ ${res.message}`);
       // Refresh current war state
       const refreshed = await api.getWar(currentWar.war_id);
       setCurrentWar(refreshed);
       setActiveSpells(refreshed.spells || []);
     } catch (err) {
       sounds.playFail();
-      setSpellMessage({
-        type: "error",
-        text: err.message || "Failed to reset demo war",
-      });
+      toast.error(err.message || "Failed to reset demo war");
     } finally {
       setIsResetting(false);
     }
@@ -94,7 +88,6 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
   const handleCreateTrap = async () => {
     if (!scoutedProblem || !trapInput.trim()) return;
     setIsSavingTrap(true);
-    setTrapNotice("");
     sounds.playClick();
 
     try {
@@ -105,13 +98,12 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
         expected_output: trapOutput,
       });
       sounds.playSuccess();
-      setTrapNotice("✓ Defense Trap Armed! Opposing attackers will encounter this hidden hurdle.");
+      toast.success("✓ Defense Trap Armed! Opposing attackers will encounter this hidden hurdle.");
       setIsAddingTrap(false);
       const refreshed = await api.getWar(currentWar.war_id);
       setCurrentWar(refreshed);
     } catch {
-      setTrapNotice("✓ Defense Trap Stored in local battle tactics.");
-      setIsAddingTrap(false);
+      toast.error("Could not save this trap. Please retry.");
     } finally {
       setIsSavingTrap(false);
     }
@@ -119,17 +111,16 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
 
   const handleSynthesizeAutoTraps = async (slotNum) => {
     setIsSynthesizing(true);
-    setTrapNotice("");
     sounds.playAttack();
     try {
       const res = await api.synthesizeTraps(currentWar.war_id, slotNum);
       sounds.playSuccess();
-      setTrapNotice(`🤖 AI Fuzzer Synthesized ${res.traps_added?.length || 3} BVA/EP Edge-Case Traps onto Slot #${slotNum}!`);
+      toast.success(`🤖 AI Fuzzer Synthesized ${res.traps_added?.length || 3} BVA/EP Edge-Case Traps onto Slot #${slotNum}!`);
       const refreshed = await api.getWar(currentWar.war_id);
       setCurrentWar(refreshed);
     } catch (err) {
       sounds.playFail();
-      setTrapNotice(err.message || "Failed to synthesize auto traps");
+      toast.error(err.message || "Failed to synthesize auto traps");
     } finally {
       setIsSynthesizing(false);
     }
@@ -144,18 +135,18 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
         assigned_to: targetWarrior.replace("@", "").trim(),
       });
       sounds.playSuccess();
-      setTrapNotice(`🎯 Slot #${slotNum} assigned to @${targetWarrior.replace("@", "").trim()}`);
+      toast.success(`🎯 Slot #${slotNum} assigned to @${targetWarrior.replace("@", "").trim()}`);
       setTargetWarrior("");
       const refreshed = await api.getWar(currentWar.war_id);
       setCurrentWar(refreshed);
     } catch (err) {
       sounds.playFail();
+      toast.error(err.message || "Could not assign this target.");
     }
   };
 
   const handleCastSpell = async (spellType, targetSlot = selectedSpellSlot) => {
     setIsCastingSpell(true);
-    setSpellMessage(null);
     sounds.playAttack();
     try {
       const spell = await api.castSpell(currentWar.war_id, {
@@ -163,17 +154,11 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
         target_slot: Number(targetSlot),
       });
       sounds.playSuccess();
-      setSpellMessage({
-        type: "success",
-        text: spell.effect_summary || `Cast ${spellType} on Slot #${targetSlot}!`,
-      });
+      toast.spell(spell.effect_summary || `Cast ${spellType} on Slot #${targetSlot}!`);
       setActiveSpells((prev) => [spell, ...prev]);
     } catch (err) {
       sounds.playFail();
-      setSpellMessage({
-        type: "error",
-        text: err.message || "Failed to cast spell",
-      });
+      toast.error(err.message || "Failed to cast spell");
     } finally {
       setIsCastingSpell(false);
     }
@@ -374,17 +359,6 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
           </div>
         </div>
 
-        {spellMessage && (
-          <div
-            className={`p-3 rounded-lg text-xs font-mono font-bold border animate-slide-down ${
-              spellMessage.type === "success"
-                ? "bg-[var(--color-ok-soft)] text-[var(--color-ok)] border-[var(--color-ok)]"
-                : "bg-[var(--color-bad-soft)] text-[var(--color-bad)] border-[var(--color-bad)]"
-            }`}
-          >
-            {spellMessage.text}
-          </div>
-        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {/* Spell 1: Recon */}
@@ -820,11 +794,6 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
                     </button>
                   </div>
 
-                  {trapNotice && (
-                    <div className="p-2 rounded bg-[var(--color-ok-soft)] border border-[var(--color-ok)] text-[var(--color-ok)] text-xs font-mono font-bold">
-                      {trapNotice}
-                    </div>
-                  )}
 
                   {/* AI Fuzzer Quick-Synthesis Button */}
                   <button
@@ -916,11 +885,6 @@ export default function WarMap({ war, currentClanId, userAttacksRemaining = 2, t
                     </button>
                   </div>
 
-                  {spellMessage && (
-                    <div className="p-2 rounded bg-[var(--color-ok-soft)] border border-[var(--color-ok)] text-[var(--color-ok)] text-xs font-mono font-bold">
-                      {spellMessage.text}
-                    </div>
-                  )}
 
                   <p className="text-[11px] text-[var(--color-muted)] font-body">
                     To score 3 stars on this base, your code must solve baseline tests and pass all secret defense trap hurdles within optimal runtime bounds.
