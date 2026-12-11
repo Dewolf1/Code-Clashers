@@ -31,11 +31,22 @@ export default function WarChatHUD({ warId, uid, inline = false }) {
         }
       };
       ws.onmessage = (event) => {
-        const message = JSON.parse(event.data);
+        if (disposed || typeof event.data !== "string") return;
+        let message;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!message || typeof message !== "object" || Array.isArray(message)) return;
+
         if (message.type === "connected") {
           setStatus("Online");
           attempts = 0;
         } else if (message.type === "chat" || message.type === "event") {
+          if (typeof message.text !== "string" || !message.text.trim()) return;
+          if (message.type === "chat" && typeof message.sender !== "string") return;
+          if (message.id !== undefined && typeof message.id !== "string") return;
           setMessages((current) => message.id && current.some((item) => item.id === message.id)
             ? current : [...current.slice(-49), message]);
         }
@@ -82,7 +93,7 @@ export default function WarChatHUD({ warId, uid, inline = false }) {
         <header><h2><MessageSquare size={18} aria-hidden="true" /> Clan Comms</h2><span role="status">{status}</span></header>
         <div className="prep-transcript" ref={transcript} role="log" aria-label="Clan messages">
           {messages.length === 0 && <p className="battle-muted">Share your attack plans with your clan.</p>}
-          {messages.map((message, index) => <div className="prep-message" key={message.id || `${message.ts}-${index}`} data-own={message.uid === uid}>
+          {messages.map((message, index) => <div className="prep-message" key={message.id || index} data-own={message.uid === uid}>
             <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? "⚡ War report" : message.sender}</strong><p>{message.text}</p>
           </div>)}
         </div>
