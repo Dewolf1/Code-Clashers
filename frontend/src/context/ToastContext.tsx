@@ -8,17 +8,21 @@
 
 import React, { createContext, useContext, useState, useCallback, useRef } from "react";
 
-const ToastContext = createContext(null);
+import { sounds } from "@/lib/sounds";
+type Kind = keyof typeof TOAST_DEFAULTS;
+type Notice = { type: Kind; msg: string; duration?: number };
+type Dispatch = (notice: Notice) => void;
+const ToastContext = createContext<{dispatch: Dispatch; dismiss: (id: number) => void} | null>(null);
 
-let _externalDispatch = null;
+let _externalDispatch: Dispatch | null = null;
 
 /** Call toast.success(...) / toast.error(...) from anywhere — even outside React. */
 export const toast = {
-  success: (msg, duration) => _externalDispatch?.({ type: "success", msg, duration }),
-  error: (msg, duration) => _externalDispatch?.({ type: "error", msg, duration }),
-  spell: (msg, duration) => _externalDispatch?.({ type: "spell", msg, duration }),
-  war_event: (msg, duration) => _externalDispatch?.({ type: "war_event", msg, duration }),
-  info: (msg, duration) => _externalDispatch?.({ type: "info", msg, duration }),
+  success: (msg: string, duration?: number) => _externalDispatch?.({ type: "success", msg, duration }),
+  error: (msg: string, duration?: number) => _externalDispatch?.({ type: "error", msg, duration }),
+  spell: (msg: string, duration?: number) => _externalDispatch?.({ type: "spell", msg, duration }),
+  war_event: (msg: string, duration?: number) => _externalDispatch?.({ type: "war_event", msg, duration }),
+  info: (msg: string, duration?: number) => _externalDispatch?.({ type: "info", msg, duration }),
 };
 
 const TOAST_DEFAULTS = {
@@ -29,11 +33,15 @@ const TOAST_DEFAULTS = {
   info:    { icon: "ℹ", color: "oklch(70% 0.15 240)", bg: "oklch(70% 0.15 240 / 0.1)", border: "oklch(70% 0.15 240 / 0.4)", duration: 3000 },
 };
 
-export function ToastProvider({ children }) {
-  const [toasts, setToasts] = useState([]);
+export function ToastProvider({ children }: {children: React.ReactNode}) {
+  const [toasts, setToasts] = useState<(Notice & {id: number} & typeof TOAST_DEFAULTS[Kind])[]>([]);
   const idRef = useRef(0);
 
-  const dispatch = useCallback(({ type, msg, duration }) => {
+  const dispatch = useCallback(({ type, msg, duration }: Notice) => {
+    if (localStorage.getItem("coc_toast_audio") === "true") {
+      const sound = {success: "playClick", error: "playFail", spell: "playAttack", war_event: "playAttack", info: "playClick"} as const;
+      sounds[sound[type]]();
+    }
     const id = ++idRef.current;
     const cfg = TOAST_DEFAULTS[type] || TOAST_DEFAULTS.info;
     const ms = duration ?? cfg.duration;
@@ -41,9 +49,12 @@ export function ToastProvider({ children }) {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), ms);
   }, []);
 
-  _externalDispatch = dispatch;
+  React.useEffect(() => {
+    _externalDispatch = dispatch;
+    return () => { if (_externalDispatch === dispatch) _externalDispatch = null; };
+  }, [dispatch]);
 
-  const dismiss = useCallback((id) => {
+  const dismiss = useCallback((id: number) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 

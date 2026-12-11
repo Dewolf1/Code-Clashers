@@ -127,11 +127,12 @@ def init_firebase():
 
 
 def verify_id_token(id_token: str) -> dict:
-    """Verify a Firebase ID token or return mock user if in dev mode."""
-    if _app is not None:
-        from firebase_admin import auth
-        return auth.verify_id_token(id_token)
-    return {"uid": id_token, "email": f"{id_token}@clashofcodes.dev", "name": id_token}
+    """Only get_current_user may accept explicit debug identities."""
+    if init_firebase() is None:
+        raise ValueError("Firebase authentication unavailable")
+    from firebase_admin import auth
+    return auth.verify_id_token(id_token)
+
 
 
 def get_db():

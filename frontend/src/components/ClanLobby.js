@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "@/context/ToastContext";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -162,13 +164,33 @@ function Matchmaking({ lobby, pending, working, onSearch, onCancel }) {
   );
 }
 
+function RecentWars({ clanId, wins, losses, draws }) {
+  const [wars, setWars] = useState([]);
+  useEffect(() => {
+    let active = true;
+    api.getWarHistory().then(history => {
+      if (active) setWars(history.filter(war => war.status === "ended" && war.can_view &&
+        [war.clan_a_id, war.clan_b_id].includes(clanId)).slice(0, 3));
+    }).catch(() => { if (active) setWars([]); });
+    return () => { active = false; };
+  }, [clanId, wins, losses, draws]);
+  if (!wars.length) return null;
+  return <section className="lobby-membership" aria-label="Recent clan wars">
+    <h2 className="battle-kicker">Recent clan wars</h2>
+    {wars.map(war => <Link key={war.war_id} href={battleMapUrl(war.war_id)}
+      className="flex flex-wrap items-center justify-between gap-2 py-2 hover:underline">
+      <span>{war.clan_a_name} vs {war.clan_b_name}</span>
+      <strong className="text-amber-300">{war.clan_a_stars} ★ · {war.clan_b_stars} ★</strong>
+    </Link>)}
+  </section>;
+}
+
 export default function ClanLobby() {
   const params = useSearchParams();
   const invite = params.get("invite") || "";
   const [lobby, setLobby] = useState(null);
   const [clans, setClans] = useState([]);
   const [pending, setPending] = useState("");
-  const [error, setError] = useState("");
   const [syncError, setSyncError] = useState("");
   const [revision, setRevision] = useState(0);
   const inFlight = useRef(false);
@@ -202,7 +224,6 @@ export default function ClanLobby() {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(action);
-    setError("");
     try {
       const result = await request();
       after?.(result);
@@ -212,7 +233,7 @@ export default function ClanLobby() {
         if (!state.clan) setClans(await api.listClans());
       }
     } catch (err) {
-      setError(err.message || "The request could not be completed.");
+      toast.error(err.message || "The request could not be completed.");
     } finally {
       setPending("");
       inFlight.current = false;
@@ -233,7 +254,7 @@ export default function ClanLobby() {
         </div>
         <Link className="btn-secondary" href="/wars/demo_war">Training War <ArrowRight size={16} aria-hidden="true" /></Link>
       </header>
-      {(syncError || error) && <p className="battle-notice" role="alert">{error || syncError} {syncError && <button onClick={() => setRevision((value) => value + 1)}>Retry</button>}</p>}
+      {syncError && <p className="battle-notice" role="alert">{syncError} {syncError && <button onClick={() => setRevision((value) => value + 1)}>Retry</button>}</p>}
       {!lobby ? !syncError && <p className="battle-muted" role="status">Loading clan lobby…</p> : clan ? <>
         <div className="lobby-stats">
           <div><small>Clan rating</small><strong>{clan.clan_elo} ELO</strong></div>
@@ -249,6 +270,7 @@ export default function ClanLobby() {
             onSearch={(size) => perform("search", () => api.searchWar(size))}
             onCancel={() => perform("cancel", api.cancelWarSearch)} />
         </div>
+        <RecentWars key={clan.clan_id} clanId={clan.clan_id} wins={clan.wars_won} losses={clan.wars_lost} draws={clan.wars_drawn} />
       </> : <div className="lobby-layout">
         <ClanDirectory clans={clans} working={busy} onJoin={(id) => perform("join", () => api.joinClan(id))} />
         <JoinActions key={invite} invite={invite} busy={busy}

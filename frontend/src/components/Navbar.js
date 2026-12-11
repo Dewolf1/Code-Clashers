@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Users } from "lucide-react";
 import { useSocial } from "@/context/SocialContext";
+import AccountDialog from "./AccountDialog";
 import SoundToggle from "./SoundToggle";
 import { sounds } from "@/lib/sounds";
 import { useUser } from "@/context/UserContext";
@@ -77,21 +78,21 @@ export default function Navbar() {
 
         {/* Brand Logo */}
         <Link
-          href="/"
+          href="/" aria-label="Clash of Codes home"
           onClick={() => sounds.playClick()}
           className="flex items-center gap-3 group focus-visible:outline-none"
         >
           <div className="w-9 h-9 rounded-lg bg-[var(--color-accent)] text-[var(--color-accent-ink)] font-display font-extrabold text-xl flex items-center justify-center shadow-[0_0_15px_rgba(255,122,0,0.4)] group-hover:scale-105 transition-transform">
             ⚔
           </div>
-          <span className="font-display text-2xl tracking-tight sm:whitespace-nowrap uppercase text-[var(--color-ink)] group-hover:text-[var(--color-accent)] transition-colors">
+          <span className="font-display hidden min-[460px]:inline text-2xl tracking-tight sm:whitespace-nowrap uppercase text-[var(--color-ink)] group-hover:text-[var(--color-accent)] transition-colors">
             Clash of Codes
           </span>
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden min-[1440px]:flex items-center gap-0.5" aria-label="Main Navigation">
-          <Suspense fallback={<div className="hidden min-[1440px]:flex items-center gap-6" />}>
+        <nav className="hidden min-[1536px]:flex items-center gap-0.5" aria-label="Main Navigation">
+          <Suspense fallback={<div className="hidden min-[1536px]:flex items-center gap-6" />}>
             <NavLinks />
           </Suspense>
         </nav>
@@ -103,6 +104,7 @@ export default function Navbar() {
             <Users size={18} />
             {unread.length > 0 && <span className="absolute -right-2 -top-2 rounded-full bg-orange-500 px-1.5 text-[11px] font-bold text-black">{unread.length}</span>}
           </Link>
+          <AccountDialog />
           <SoundToggle />
 
           {/* Dynamic ELO Badge — reads from UserContext */}
@@ -120,7 +122,7 @@ export default function Navbar() {
 
           {/* Mobile Hamburger */}
           <button
-            className="min-[1440px]:hidden flex flex-col gap-1.5 p-2 rounded-lg hover:bg-[var(--color-paper-2)] transition-colors"
+            className="min-[1536px]:hidden flex flex-col gap-1.5 p-2 rounded-lg hover:bg-[var(--color-paper-2)] transition-colors"
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((o) => !o)}
@@ -135,7 +137,7 @@ export default function Navbar() {
       {/* Mobile Drawer */}
       {menuOpen && (
         <nav
-          className="min-[1440px]:hidden border-t border-[var(--color-rule)] bg-[var(--color-paper)]/95 backdrop-blur-xl px-4 py-4 flex flex-col gap-2 animate-fade-in"
+          className="min-[1536px]:hidden border-t border-[var(--color-rule)] bg-[var(--color-paper)]/95 backdrop-blur-xl px-4 py-4 flex flex-col gap-2 animate-fade-in"
           aria-label="Mobile Navigation"
         >
           <Suspense fallback={null}>

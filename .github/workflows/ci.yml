@@ -63,7 +63,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Run all 48 backend tests (fail on error or silent skip)
+      - name: Run backend tests (fail on error or silent skip)
         run: |
           set -o pipefail
           PYTHONPATH=backend python -m unittest discover backend/tests -v 2>&1 | tee /tmp/unittest.log
@@ -91,6 +91,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Test frontend and check shared contracts
+        run: npm test && npm run typecheck
 
       - name: Build Next.js production bundle (blocking)
         run: npm run build
