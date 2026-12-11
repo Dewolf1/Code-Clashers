@@ -102,6 +102,14 @@ class TestProfilerService(unittest.TestCase):
         nums = lines[0].split(",")
         self.assertEqual(len(nums), 100)
 
+    def test_benchmark_input_longest_substring(self):
+        for size in (0, 1, 7, 100, 500, 1000, 2500, 5000):
+            with self.subTest(size=size):
+                data = generate_benchmark_input(size, "prob_longest_substring")
+                self.assertEqual(len(data), size)
+                self.assertFalse(any(char.isspace() for char in data))
+                self.assertEqual(data, generate_benchmark_input(size, "prob_longest_substring"))
+
     def test_benchmark_input_palindrome(self):
         """Input generator builds mirrored palindrome string."""
         for size in (0, 1, 7, 50):
