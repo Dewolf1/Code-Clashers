@@ -30,7 +30,7 @@ it.each([0,1,2,3])("lights exactly %i stars", stars => {
 
 it("counts down through the danger threshold and stops at zero", () => {
   vi.useFakeTimers();
-  const {container} = render(<BattleTimer targetTime={Date.now()+301000} />);
+  const {container, rerender} = render(<BattleTimer targetTime={Date.now()+301000} />);
   screen.getByText("00:05:01");
   act(() => vi.advanceTimersByTime(2000));
   screen.getByText("00:04:59");
@@ -38,6 +38,26 @@ it("counts down through the danger threshold and stops at zero", () => {
   act(() => vi.advanceTimersByTime(300000));
   screen.getByText("00:00:00");
   expect(container.firstChild.classList.contains("animate-hud-danger")).toBe(false);
+  // The interval is stopped at expiry, so no further ticks are scheduled.
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(5000));
+  screen.getByText("00:00:00");
+  expect(vi.getTimerCount()).toBe(0);
+
+  // A replacement deadline restarts the countdown.
+  rerender(<BattleTimer targetTime={Date.now() + 60000} />);
+  screen.getByText("00:01:00");
+  expect(vi.getTimerCount()).toBe(1);
+  act(() => vi.advanceTimersByTime(2000));
+  screen.getByText("00:00:58");
+
+  // An already-expired deadline does not schedule an interval.
+  rerender(<BattleTimer targetTime={Date.now() - 1000} />);
+  screen.getByText("00:00:00");
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(5000));
+  screen.getByText("00:00:00");
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("resets timer when deadline is removed or invalid and resumes on valid replacement", () => {
