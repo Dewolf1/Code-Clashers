@@ -25,12 +25,11 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
     }
 
     function calculate() {
-      const now = Date.now();
-      const diff = Math.max(0, target - now);
+      const diff = target - Date.now();
 
-      if (diff === 0) {
+      if (diff <= 0) {
         setTimeLeft(RESET_TIME_LEFT);
-        return;
+        return true;
       }
 
       const hours = Math.floor(diff / (1000 * 60 * 60));
@@ -39,10 +38,18 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
       const isCritical = diff <= warningSeconds * 1000;
 
       setTimeLeft({ hours, minutes, seconds, isExpired: false, isCritical });
+      return false;
     }
 
-    calculate();
-    const interval = setInterval(calculate, 1000);
+    if (calculate()) {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      if (calculate()) {
+        clearInterval(interval);
+      }
+    }, 1000);
     return () => clearInterval(interval);
   }, [targetTime, warningSeconds]);
 
