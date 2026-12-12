@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import PracticeArena from "@/components/PracticeArena";
 import { useUser } from "@/context/UserContext";
 import { api } from "@/lib/api";
+import { practiceDraftKey } from "@/lib/practice";
 
 vi.mock("@/context/UserContext", () => ({ useUser: vi.fn() }));
 vi.mock("next/navigation", async () => {
@@ -132,4 +133,20 @@ it("preserves the Saved view when clearing the other filters", async () => {
   expect(screen.queryByRole("link", { name: /Palindrome/ })).toBeNull();
   expect(savedFilter().getAttribute("aria-pressed")).toBe("true");
   expect(window.location.search).toBe("?saved=1");
+});
+
+it("shows a Go-only draft for the current warrior only", async () => {
+  localStorage.setItem(`${practiceDraftKey("ember", "palindrome")}:go`, "package main");
+  const view = render(<PracticeArena />);
+  await screen.findByText("Draft saved");
+  expect(screen.getByRole("link", { name: /Palindrome/ }).textContent).toContain("Draft saved");
+  expect(screen.getByRole("link", { name: /Two Sum/ }).textContent).not.toContain("Draft saved");
+
+  useUser.mockReturnValue({ user: { uid: "river" }, loading: false });
+  view.rerender(<PracticeArena />);
+  await screen.findByRole("link", { name: /Palindrome/ });
+  // wait for the async progress/draft effect to settle for the new warrior
+  await vi.waitFor(() => {
+    expect(screen.getByRole("link", { name: /Palindrome/ }).textContent).not.toContain("Draft saved");
+  });
 });

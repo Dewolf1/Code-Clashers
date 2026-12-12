@@ -74,7 +74,7 @@ function PracticeCatalog({ uid, loading }) {
     try {
       for (const item of catalog?.items || []) {
         const key = practiceDraftKey(uid, item.problem_id);
-        if (["python", "javascript", "cpp", "java"].some((lang) => localStorage.getItem(`${key}:${lang}`) !== null)) {
+        if (["python", "javascript", "cpp", "java", "go"].some((lang) => localStorage.getItem(`${key}:${lang}`) !== null)) {
           ids.add(item.problem_id);
         }
       }
