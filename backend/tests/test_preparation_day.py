@@ -76,6 +76,28 @@ class TestPreparationDay(unittest.TestCase):
         self.assertEqual(self.call("alpha").json()["status"], "battle")
         self.assertEqual(self.base("mate", "b")["tag"], "Mate")
 
+    def test_readiness_is_clan_private_and_tracks_assignment_changes(self):
+        mate = self.warriors["mate"]
+        ready = {"ready": True}
+        assignment = {"slot_position": 1, "assigned_to": mate}
+        self.assertEqual(self.call("outsider", "PUT", "/readiness", json=ready).status_code, 403)
+        self.assertEqual(self.call("mate", "PUT", "/readiness", json=ready).status_code, 409)
+        self.call("alpha", "POST", "/tag-target", json=assignment).raise_for_status()
+        self.call("mate", "PUT", "/readiness", json=ready).raise_for_status()
+        self.assertEqual(self.call("alpha").json()["ready_warriors"], [mate])
+        self.assertEqual(self.call("beta").json()["ready_warriors"], [])
+        self.assertEqual(self.client.get(self.url).json()["ready_warriors"], [])
+
+        self.call("alpha", "POST", "/tag-target", json={**assignment, "assigned_to": None}).raise_for_status()
+        self.assertEqual(self.call("mate").json()["ready_warriors"], [])
+        self.call("alpha", "POST", "/tag-target", json=assignment).raise_for_status()
+        self.call("mate", "PUT", "/readiness", json=ready).raise_for_status()
+        expires = datetime.now(timezone.utc) - timedelta(seconds=1)
+        self.war_ref.update({"preparation_end": expires.isoformat()})
+        self.assertEqual(self.call("mate", "PUT", "/readiness", json={"ready": False}).status_code, 409)
+        self.assertEqual(self.call("mate").json()["status"], "battle")
+        self.assertEqual(self.base("mate", "b")["assigned_warrior_uid"], mate)
+
     def test_clan_comms_scope_and_server_identity(self):
         def connect():
             return self.client.websocket_connect(self.url + "/clan-comms")

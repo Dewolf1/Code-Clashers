@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
 import { attacksLeft, attackingBase, baseKey, battleSide, bestAttack } from "@/lib/battle";
+import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
 import BattleTerritory from "@/components/BattleTerritory";
@@ -134,7 +135,8 @@ export default function WarRoomClientView({ warId }) {
   const enemyBases = side ? war.problems.filter((base) => base.assigned_to_clan === war[`clan_${enemy}_id`]) : [];
   const armed = alliedBases.filter((base) => base.defense_traps.length > 0).length;
   const assigned = enemyBases.filter((base) => base.tag);
-  const preferredEnemy = enemyBases.find((base) => base.assigned_warrior_uid && base.assigned_warrior_uid === user?.uid)
+  const myTarget = user && enemyBases.find((base) => base.assigned_warrior_uid === user.uid);
+  const preferredEnemy = myTarget
     || enemyBases.find((base) => !bestAttack(base, war)) || enemyBases[0];
   const requested = selection || params.get("target");
   const target = war.problems.find((base) => baseKey(base, war) === requested)
@@ -200,6 +202,13 @@ export default function WarRoomClientView({ warId }) {
         {side && <dl><div><dt>Allied bases armed</dt><dd>{armed}/{alliedBases.length}</dd></div>
           <div><dt>Targets assigned</dt><dd>{assigned.length}/{enemyBases.length}</dd></div></dl>}
       </section>}
+      {preparing && side && !demo && <ClanBattlePlan war={war} roster={roster} targets={enemyBases} uid={user?.uid}
+        offline={Boolean(error)} onSelect={(base) => inspectBase(baseKey(base, war))}
+        onRefresh={() => setRevision((value) => value + 1)} />}
+      {battling && myTarget && <p className="battle-notice">
+        Assigned to base {myTarget.slot_position} · {myTarget.title}{" "}
+        <button type="button" onClick={() => inspectBase(baseKey(myTarget, war))}>Open assigned base</button>
+      </p>}
       {sawPreparation && war.status === "battle" && <p className="battle-notice" role="status">
         Battle Day is live. Defense traps are locked and attacks are open.
         {side && !enemyTarget && preferredEnemy && <> <button type="button" onClick={() => setSelection(baseKey(preferredEnemy, war))}>Select enemy target</button></>}

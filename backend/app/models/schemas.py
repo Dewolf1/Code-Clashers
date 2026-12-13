@@ -195,7 +195,12 @@ class WarContribution(BaseModel):
     rating: WarRatingChange | None = None
 
 
+class WarReadinessRequest(BaseModel):
+    ready: bool
+
+
 class WarResponse(BaseModel):
+    ready_warriors: list[str] = Field(default_factory=list)
     tournament_id: str | None = None
     war_id: str
     clan_a_id: str
