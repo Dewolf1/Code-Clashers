@@ -113,3 +113,42 @@ class LocalSaveTests(TestCase):
             one = client(a)
             self.assertEqual(one.get("/api/duels").json()["game"]["reason"],"timeout")
             self.assertEqual(one.get("/api/shop").json()["gold"],355)
+
+    def test_clanmates_resume_persisted_map_and_phase(self):
+        def headers(uid):
+            return {"Authorization": f"Bearer dev_{uid}"}
+
+        with patch.object(firebase_admin, "_db", self.db), TestClient(app) as client:
+            for leader in ("ember", "river"):
+                created = client.post("/api/clans", json={"name": leader}, headers=headers(leader))
+                created.raise_for_status()
+                clan_id = created.json()["clan_id"]
+                if leader == "ember":
+                    active_url = f"/api/wars/active/{clan_id}"
+                for slot in range(4):
+                    client.post(f"/api/clans/{clan_id}/join", headers=headers(f"{leader}{slot}")).raise_for_status()
+                match = client.post("/api/wars/search", json={"war_size": 5}, headers=headers(leader))
+                match.raise_for_status()
+
+            war_id = match.json()["war_id"]
+            room_url = f"/api/wars/{war_id}"
+            initial = client.get(room_url, headers=headers("ember")).json()
+            self.assertEqual(initial["status"], "preparation")
+            self.assertEqual(len(initial["problems"]), 10)
+            elapsed = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+            self.db.collection("wars").document(war_id).update({"preparation_end": elapsed})
+
+        for warrior in ("ember0", "ember"):
+            reopened = SqliteFirestoreClient(self.path)
+            with patch.object(firebase_admin, "_db", reopened), TestClient(app, headers=headers(warrior)) as client:
+                active = client.get(active_url).json()
+                self.assertEqual((active["war_id"], active["status"]), (war_id, "battle"))
+                self.assertEqual(client.get(room_url).json()["problems"], initial["problems"])
+                saved = reopened.collection("wars").document(war_id).get().to_dict()
+                self.assertEqual(saved["status"], "battle")
+
+        with patch.object(firebase_admin, "_db", self.db), TestClient(app) as client:
+            self.db.collection("wars").document(war_id).update({"battle_end": elapsed})
+            for warrior in ("ember0", "ember"):
+                self.assertIsNone(client.get(active_url, headers=headers(warrior)).json())
+            self.assertEqual(client.get(room_url).json()["status"], "ended")
