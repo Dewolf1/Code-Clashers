@@ -38,7 +38,7 @@ Our repository includes an automated issue-assignment bot powered by GitHub Acti
 
 ## 3. Running Tests & Builds Locally
 
-Always verify both the backend suite and frontend production build locally before opening a pull request.
+Always verify the backend suite and the frontend tests, typecheck, and production build locally before opening a pull request.
 
 ### Backend Tests
 
@@ -53,13 +53,19 @@ MOCK_MEMORY_ONLY=true FASTAPI_DEBUG=true FIREBASE_PROJECT_ID="" PYTHONPATH=backe
 
 *(Note: Installing Go on your PATH ensures `TestGoSandbox` executes instead of skipping.)*
 
-### Frontend Production Build
+### Frontend Checks & Production Build
 
 ```bash
 cd frontend
 npm ci
+npm test
+npm run typecheck
 npm run build
 ```
+
+---
+
+CI also runs `npm run lint` in `frontend/` on every pull request, but it is advisory only (`continue-on-error`) and does not block merging. Running it locally is still welcome.
 
 ---
 
@@ -76,5 +82,5 @@ Every PR targeting `main` triggers `.github/workflows/ci.yml`:
 | Job | Check | Policy | Notes |
 |---|---|---|---|
 | **`backend-tests`** | Python `3.13`, Go `1.23`, Node `20`, `bash -n`, all **48 `unittest` tests** | **Blocking** | Fails if any test fails or if any test is silently skipped |
-| **`frontend-build`** | Next.js production build (`npm run build`) | **Blocking** | Must compile cleanly with zero build errors |
+| **`frontend-build`** | Next.js production build (`npm test`, `npm run typecheck`, `npm run build`) | **Blocking** | Must compile cleanly with zero build errors |
 | **`frontend-build`** | ESLint (`npm run lint`) | **Advisory** | Logged in job summary (`continue-on-error: true`) while baseline React hook warnings are tracked separately |
