@@ -82,7 +82,5 @@ Every PR targeting `main` triggers `.github/workflows/ci.yml`:
 | Job | Check | Policy | Notes |
 |---|---|---|---|
 | **`backend-tests`** | Python `3.13`, Go `1.23`, Node `20`, `bash -n`, all **48 `unittest` tests** | **Blocking** | Fails if any test fails or if any test is silently skipped |
-| **`frontend-build`** | Next.js production build (`npm test
-npm run typecheck
-npm run build`) | **Blocking** | Must compile cleanly with zero build errors |
+| **`frontend-build`** | Next.js production build (`npm test`, `npm run typecheck`, `npm run build`) | **Blocking** | Must compile cleanly with zero build errors |
 | **`frontend-build`** | ESLint (`npm run lint`) | **Advisory** | Logged in job summary (`continue-on-error: true`) while baseline React hook warnings are tracked separately |
