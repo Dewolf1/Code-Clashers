@@ -84,7 +84,7 @@ export const api = {
   getWarLobby: () => request("/wars/lobby"),
   searchWar: (warSize = 5) => request("/wars/search", { method: "POST", body: JSON.stringify({ war_size: warSize }) }),
   cancelWarSearch: () => request("/wars/cancel-search", { method: "POST" }),
-  getWar: (warId: string) => request(`/wars/${warId}`),
+  getWar: (warId: string) => request(`/wars/${warId}`, { cache: "no-store" }),
   getActiveWar: (clanId: string) => request(`/wars/active/${clanId}`),
   getWarHistory: () => request("/wars/history"),
   resetDemoWar: (warId = "demo_war") => request(`/wars/${warId}/reset-demo`, { method: "POST" }),
