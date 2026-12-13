@@ -90,6 +90,8 @@ export const api = {
   resetDemoWar: (warId = "demo_war") => request(`/wars/${warId}/reset-demo`, { method: "POST" }),
   synthesizeTraps: (warId: string, slotPosition = 1) =>
     request(`/wars/${warId}/auto-traps?slot_position=${slotPosition}`, { method: "POST" }),
+  setWarReadiness: (warId: string, ready: boolean) =>
+    request(`/wars/${encodeURIComponent(warId)}/readiness`, { method: "PUT", body: JSON.stringify({ ready }) }),
   tagTarget: (warId: string, payload: Record<string, unknown>) =>
     request(`/wars/${warId}/tag-target`, { method: "POST", body: JSON.stringify(payload) }),
   createTournament: (clans: string[], name = "Grand Championship") =>

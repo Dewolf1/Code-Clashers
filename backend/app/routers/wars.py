@@ -24,6 +24,7 @@ from app.models.schemas import (
     TargetTagRequest,
     Tournament,
     TournamentBracketSlot,
+    WarReadinessRequest,
     WarResponse,
     WarSearchRequest,
     WarSpell,
@@ -595,7 +596,9 @@ def _read_war(war_id: str, uid: str | None = None):
                 row["rating"] = _archived_rating(db, "users", row["uid"], war_id)
     view = WarResponse(**{**updated_data, "trap_capacity": TRAP_CAPACITY,
                           "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
-    clan_id, _, _ = _war_membership(updated_data, uid, db)
+    clan_id, _, members = _war_membership(updated_data, uid, db)
+    ready = updated_data.get("preparation_ready", {})
+    view.ready_warriors = [member for member in members if member in ready.get(clan_id, [])]
     for base in view.problems:
         if base.assigned_to_clan != clan_id:
             base.defense_traps = []
@@ -785,12 +788,44 @@ async def tag_target_slot(
         if assignee and assignee not in members:
             raise HTTPException(422, "Select a member of your clan")
         player = (db.collection("users").document(assignee).get().to_dict() or {}) if assignee else {}
+        previous = base.get("assigned_warrior_uid")
+        if previous != assignee:
+            ready = war.get("preparation_ready", {})
+            if clan in ready:
+                ready[clan] = [member for member in ready[clan] if member not in (previous, assignee)]
         base["assigned_warrior_uid"] = assignee
         base["tag"] = player.get("username", assignee)
 
     _update_war_tactics(war_id, uid, assign)
     return {"war_id": war_id, "slot_position": payload.slot_position,
             "assigned_to": payload.assigned_to, "success": True}
+
+
+@router.put("/{war_id}/readiness")
+async def update_war_readiness(
+    war_id: str, payload: WarReadinessRequest, current_user: dict = Depends(get_current_user),
+):
+    uid = current_user["uid"]
+
+    def confirm(war, clan, _role, _members, _db):
+        if war_id == "demo_war":
+            raise HTTPException(409, "Readiness is available in clan wars")
+        _require_preparation(war)
+        if payload.ready and not any(
+            base.get("assigned_warrior_uid") == uid and base["assigned_to_clan"] != clan
+            for base in war["problems"]
+        ):
+            raise HTTPException(409, "Get an attack assignment before marking yourself ready")
+        by_clan = war.setdefault("preparation_ready", {})
+        ready = set(by_clan.get(clan, []))
+        if payload.ready:
+            ready.add(uid)
+        else:
+            ready.discard(uid)
+        by_clan[clan] = sorted(ready)
+        return {"ready": payload.ready}
+
+    return _update_war_tactics(war_id, uid, confirm)
 
 
 # ── Live War SSE Stream (Phase 7) ───────────────────────

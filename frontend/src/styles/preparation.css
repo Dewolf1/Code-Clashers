@@ -98,3 +98,16 @@
   .battle-layout[data-preparing="true"]:has(.prep-coordination) > .battle-intel { grid-area: intel; }
   .battle-layout[data-preparing="true"] > .prep-coordination { grid-area: coord; }
 }
+
+.prep-plan { padding: 16px; }
+.prep-plan header, .prep-plan__targets li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.prep-plan__targets { list-style: none; padding: 0; }
+.prep-plan__targets li { padding: 8px 0; border-bottom: 1px solid var(--color-ink-2); }
+.prep-plan__targets button { text-align: left; }
+.prep-plan__targets strong { color: #91dbb5; }
