@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Castle, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
 import { api } from "@/lib/api";
+import { watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
 import { attacksLeft, attackingBase, baseKey, battleSide, bestAttack } from "@/lib/battle";
 import BattleTimer from "@/components/BattleTimer";
@@ -33,25 +34,33 @@ export default function WarRoomClientView({ warId }) {
   const [trainingError, setTrainingError] = useState("");
   const demo = warId === "demo_war";
 
+  const syncRef = useRef(null);
+
   useEffect(() => {
-    let active = true;
-    let timer;
-    async function sync() {
-      try {
-        const nextWar = await api.getWar(warId);
-        if (active) {
-          setWar(nextWar);
-          if (nextWar.status === "preparation") setSawPreparation(true);
-          setError("");
-        }
-      } catch (err) {
-        if (active) setError(err.message || "Unable to reach the war server.");
-      } finally {
-        if (active) timer = setTimeout(sync, 5000);
-      }
-    }
-    sync();
-    return () => { active = false; clearTimeout(timer); };
+    const sync = watchWarSnapshot(
+      () => api.getWar(warId),
+      (nextWar) => {
+        setWar(nextWar);
+        if (nextWar.status === "preparation") setSawPreparation(true);
+        setError("");
+      },
+      (err) => setError(err.message || "Unable to reach the war server."),
+    );
+    syncRef.current = sync;
+    const wake = () => {
+      if (!document.hidden) void sync.refresh();
+    };
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      sync.stop();
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [warId]);
+
+  useEffect(() => {
+    void syncRef.current?.refresh();
   }, [warId, revision]);
 
   useEffect(() => {
@@ -74,11 +83,11 @@ export default function WarRoomClientView({ warId }) {
     let refresh;
     const queueRefresh = () => {
       clearTimeout(refresh);
-      refresh = setTimeout(() => setRevision((value) => value + 1), 100);
+      refresh = setTimeout(() => void syncRef.current?.refresh(), 100);
     };
     stream.onopen = () => {
       setStreamOnline(true);
-      queueRefresh();
+      void syncRef.current?.refresh();
     };
     stream.onerror = () => setStreamOnline(false);
     stream.onmessage = ({ data }) => {
