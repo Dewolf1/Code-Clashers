@@ -13,7 +13,7 @@ const ACTIVE_PHASES = { preparation: "Preparation Day", battle: "Battle Day" };
 export default function GameHome() {
   const { user } = useUser();
   const clanId = user?.clan_id;
-  const [lobby, setLobby] = useState(null);
+  const [deployment, setDeployment] = useState(null);
 
   useEffect(() => {
     if (!clanId) return;
@@ -23,10 +23,11 @@ export default function GameHome() {
       if (!active || fetching || document.hidden) return;
       fetching = true;
       try {
-        const state = await api.getWarLobby();
-        if (active) setLobby({ clanId, war: state.war });
-      } catch {
-        if (active) setLobby({ clanId, war: null });
+        const war = await api.getActiveWar(clanId);
+        if (active) setDeployment({ clanId, war });
+      } catch (error) {
+        // A temporary connection failure should preserve the last known deployment.
+        if (active && error.status === 404) setDeployment(null);
       } finally {
         fetching = false;
       }
@@ -43,7 +44,7 @@ export default function GameHome() {
     };
   }, [clanId]);
 
-  const war = clanId && lobby?.clanId === clanId ? lobby.war : null;
+  const war = clanId && deployment?.clanId === clanId ? deployment.war : null;
   const activeWar = war && ACTIVE_PHASES[war.status] && [war.clan_a_id, war.clan_b_id].includes(clanId) ? war : null;
   const opponent = activeWar && (activeWar.clan_a_id === clanId ? activeWar.clan_b_name : activeWar.clan_a_name);
   const clanAction = clanId ? "Open Clan Lobby" : "Join a clan";

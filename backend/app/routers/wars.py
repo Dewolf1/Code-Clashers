@@ -448,7 +448,8 @@ async def get_active_war_for_clan(clan_id: str):
     if not war_id:
         return None
 
-    return _read_war(war_id)
+    war = _read_war(war_id)
+    return None if war.status == WarStatus.ENDED else war
 
 
 # ── War Details by ID ───────────────────────────────────
