@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import WarReplayPage from "@/app/wars/[warId]/replay/page";
+import { WarResults } from "@/components/BattleDay";
 import { api } from "@/lib/api";
 
 const warId = "ember cup";
@@ -81,4 +82,32 @@ it("starts at the beginning for an unknown action and offers a selectable link w
   expect(document.activeElement).toBe(fallback);
   expect(fallback.selectionStart).toBe(0);
   expect(fallback.selectionEnd).toBe(fallback.value.length);
+});
+
+it("links each warrior's replayable attacks from the contribution ledger", async () => {
+  const results = {
+    ...war,
+    attacks: [
+      { ...war.attacks[0], attacker_uid: "ash" },
+      { ...war.attacks[1], attacker_uid: "flint" },
+      { ...war.attacks[1], submission_id: "undated", attacker_uid: "ash", submitted_at: null },
+    ],
+    contributions: [
+      { uid: "ash", clan_id: "a", name: "Ash", attacks: 2, stars: 0, scoring_bases: 0 },
+      { uid: "flint", clan_id: "a", name: "Flint", attacks: 1, stars: 3, scoring_bases: 1 },
+      { uid: "idle", clan_id: "a", name: "Idle", attacks: 0, stars: 0, scoring_bases: 0 },
+    ],
+  };
+  vi.spyOn(api, "getWar").mockResolvedValue(results);
+  render(<WarResults war={results} playerSide="a" />);
+  const ledger = screen.getByRole("region", { name: "Clan Contributions" });
+  const ash = within(ledger).getByRole("row", { name: /^Ash/ });
+  const flint = within(ledger).getByRole("row", { name: /^Flint/ });
+  expect(within(ash).getAllByRole("link")).toHaveLength(1);
+  expect(within(ash).getByRole("link").getAttribute("href")).toContain("event=attack%2Fone");
+  expect(within(within(ledger).getByRole("row", { name: /^Idle/ })).queryByRole("link")).toBeNull();
+  const link = new URL(within(flint).getByRole("link").href);
+  cleanup();
+  await openReplay(link.searchParams.get("event"));
+  expect(screen.getByRole("slider").value).toBe("3");
 });

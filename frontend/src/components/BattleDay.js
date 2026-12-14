@@ -128,7 +128,15 @@ export function WarResults({ war, playerSide, playerUid }) {
   const personal = contributions.find((row) => row.uid === playerUid);
   const outcome = !winner ? "Draw" : playerSide ? winnerSide === playerSide ? "Victory" : "Defeat" : `${war[`clan_${winnerSide}_name`]} wins`;
   const tiebreak = winner && war.clan_a_stars === war.clan_b_stars;
-  const canReplay = battleActivity(war).some((event) => event.at !== null);
+  const replayable = battleActivity(war).filter((event) => event.at !== null);
+  const canReplay = replayable.length > 0;
+  const attacksByWarrior = new Map();
+  for (const event of replayable) {
+    if (event.type !== "attack" || event.clan !== clanId) continue;
+    const uid = event.data.attacker_uid;
+    if (!attacksByWarrior.has(uid)) attacksByWarrior.set(uid, []);
+    attacksByWarrior.get(uid).push(event);
+  }
 
   return (
     <div className="war-results">
@@ -168,7 +176,16 @@ export function WarResults({ war, playerSide, playerUid }) {
           <thead><tr><th scope="col">Warrior</th><th scope="col">Attacks</th><th scope="col">Scoring stars</th><th scope="col">Scoring bases</th><th scope="col">Rating change</th></tr></thead>
           <tbody>{rows.map((row) => <tr key={row.uid} data-player={row.uid === playerUid}>
             <th scope="row">{row.name}{row.uid === playerUid && <small> · You</small>}</th>
-            <td>{row.attacks}</td><td>{row.stars}</td><td>{row.scoring_bases}</td>
+            <td>{row.attacks}
+              {attacksByWarrior.has(row.uid) && <ul className="war-ledger__replays">
+                {attacksByWarrior.get(row.uid).map(({ id, data }, index) => (
+                  <li key={id}><Link className="battle-text-link" href={replayUrl(war.war_id, id)}
+                    aria-label={`Replay ${row.name} attack ${index + 1} on base ${data.target_position}, ${data.stars_earned} stars`}>
+                    Replay base {data.target_position} · {data.stars_earned} ★
+                  </Link></li>
+                ))}
+              </ul>}
+            </td><td>{row.stars}</td><td>{row.scoring_bases}</td>
             <td><RatingChange rating={row.rating} /></td>
           </tr>)}</tbody>
         </table></div> : <p className="battle-muted">No contributions recorded for this clan.</p>}
