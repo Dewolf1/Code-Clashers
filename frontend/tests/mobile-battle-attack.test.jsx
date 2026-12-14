@@ -241,3 +241,44 @@ it("lets spectators switch clan perspectives while keeping inspections public an
   await screen.findByText("Final log");
   expect(screen.queryByText(/Recon/)).toBeNull();
 });
+
+it("tracks the selected base’s scoring attempt and unlocks its dated replay links at war end", async () => {
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", spells: [],
+    problems: [
+      { assigned_to_clan: "ember", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [] },
+    ],
+    attacks: [
+      ["river", "Other", 3, 100, "opposite"],
+      ["ember", "Ash", 1, 80, "first"],
+      ["ember", "Flint", 2, 90, "best/attack"],
+      ["ember", "Coal", 2, 90, null],
+    ].map(([clan, name, stars, destruction, id]) => ({
+      attacker_clan_id: clan, attacker_name: name, attacker_uid: name, target_position: 1,
+      stars_earned: stars, destruction_pct: destruction, submission_id: id,
+      submitted_at: id ? "2026-08-01T12:01:00Z" : null,
+    })),
+  };
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  render(<WarRoom warId="winter" />);
+  fireEvent.click(await screen.findByRole("button", { name: /Base 1, Keep/ }));
+  const history = within(screen.getByRole("region", { name: "Base attack history" }));
+  const rows = history.getAllByRole("listitem");
+  expect(rows).toHaveLength(3);
+  within(rows[1]).getByText("2. Flint");
+  within(rows[1]).getByText("2/3 stars · 90% destruction");
+  expect(history.getByText("Counts toward clan score").closest("li")).toBe(rows[1]);
+  expect(history.queryByRole("link")).toBeNull();
+  load.mockResolvedValue({ ...war, status: "ended" });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+  const link = await history.findByRole("link", { name: "Replay attack 2 by Flint" });
+  expect(link.getAttribute("href")).toBe("/wars/winter/replay?event=best%2Fattack");
+  expect(history.getAllByRole("link")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
+  expect(history.getAllByRole("listitem")).toHaveLength(1);
+  history.getByText("1. Other");
+});

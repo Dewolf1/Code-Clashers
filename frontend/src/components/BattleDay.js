@@ -68,6 +68,24 @@ export function BattleSpells({ war, base, clanId, officer, offline, onRefresh })
   );
 }
 
+export function BaseAttackHistory({ war, base, best }) {
+  const attempts = battleActivity(war).filter((event) => event.type === "attack" && event.base === base);
+  return <section className="base-attack-history" aria-label="Base attack history">
+    <h3>Attack history</h3>
+    {attempts.length ? <ol>{attempts.map(({ data, id, title, at }, index) => (
+      <li key={id}>
+        <strong>{index + 1}. {title}</strong>
+        <span>{data.stars_earned}/3 stars · {data.destruction_pct}% destruction</span>
+        {data === best && (data.stars_earned > 0 || data.destruction_pct > 0) &&
+          <small>Counts toward clan score</small>}
+        {war.status === "ended" && at !== null &&
+          <Link className="battle-text-link" href={replayUrl(war.war_id, id)}
+            aria-label={`Replay attack ${index + 1} by ${title}`}>Replay attack</Link>}
+      </li>
+    ))}</ol> : <p className="battle-muted">No attacks recorded on this base.</p>}
+  </section>;
+}
+
 export function SpectatorSpellEffects({ war, base }) {
   const spells = spellsForBase(war, base)
     .filter((spell) => spell.spell_type !== "recon" && WAR_SPELLS[spell.spell_type]);
