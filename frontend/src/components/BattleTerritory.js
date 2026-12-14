@@ -2,7 +2,7 @@ import { Castle, Shield } from "lucide-react";
 import StarRating from "./StarRating";
 import { baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
-export default function BattleTerritory({ war, side, playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false }) {
+export default function BattleTerritory({ war, side, playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
   const clanId = war[`clan_${side}_id`];
   const relation = playerSide ? (side === playerSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
   const preparing = war.status === "preparation";
@@ -29,18 +29,26 @@ export default function BattleTerritory({ war, side, playerSide, selected, lates
             ...spellNames,
             destruction != null && destruction < 100 && `${destruction}% destruction · Tiebreak room`,
           ].filter(Boolean) : [];
+          const filtering = intel && filter !== "all";
+          const matches = filtering && {
+            stars: stars < 3,
+            assigned: Boolean(playerSide && playerUid && side !== playerSide && base.assigned_warrior_uid === playerUid),
+            spells: spellNames.length > 0,
+          }[filter];
           const marker = side === playerSide
             ? base.defense_traps.length ? `${base.defense_traps.length} armed` : "Unarmed"
             : base.tag ? "Assigned" : "Open";
           return (
             <button key={key} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key || recentBases?.has(key)}
-              aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}`}
+              data-filter-match={filtering ? Boolean(matches) : undefined}
+              aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}${matches ? ", filter match" : ""}`}
               onClick={() => onSelect(key)}>
               <span className="battle-node__crest">
                 <Castle size={23} aria-hidden="true" />
                 <small>{String(base.slot_position).padStart(2, "0")}</small>
               </span>
               {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(base.tag)}>{marker}</span> : <StarRating stars={stars} size={12} />}
+              {matches && <span className="battle-node__match" aria-hidden="true">Match</span>}
               {intel && <span className="battle-node__intel">
                 {details.map((detail) => <span key={detail}>{detail}</span>)}
               </span>}
