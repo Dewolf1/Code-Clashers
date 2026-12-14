@@ -22,12 +22,13 @@ const PHASE = { battle: "Battle Day", preparation: "Preparation Day", ended: "Wa
 
 export default function WarRoomClientView({ warId }) {
   const params = useSearchParams();
+  const reportId = params.get("report");
   const { refreshUser } = useUser();
   const [war, setWar] = useState(null);
   const [user, setUser] = useState(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
-  const [selection, setSelection] = useState(null);
+  const [selection, setTargetSelection] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
   const [sawPreparation, setSawPreparation] = useState(false);
   const [roster, setRoster] = useState([]);
@@ -53,7 +54,7 @@ export default function WarRoomClientView({ warId }) {
             .map(({ base }) => baseKey(base, nextWar)));
           if (touched.size) {
             const currentTarget = visibleTarget.current;
-            setSelection((selected) => selected || currentTarget);
+            if (currentTarget) setTargetSelection((selected) => selected || currentTarget);
             setRecentBases(touched);
             clearTimeout(highlightTimer);
             highlightTimer = setTimeout(() => setRecentBases(null), 8000);
@@ -152,15 +153,21 @@ export default function WarRoomClientView({ warId }) {
   const myTarget = user && enemyBases.find((base) => base.assigned_warrior_uid === user.uid);
   const preferredEnemy = myTarget
     || enemyBases.find((base) => !bestAttack(base, war)) || enemyBases[0];
-  const requested = selection || params.get("target");
+  const report = war && reportId && battleActivity(war)
+    .find((event) => event.type === "attack" && event.data.submission_id === reportId);
+  const reportTarget = report?.base && baseKey(report.base, war);
+  const requested = (selection?.reportId === reportId && selection.key) || reportTarget || params.get("target");
+  function setSelection(key) {
+    setTargetSelection({ key, reportId });
+  }
   const target = war?.problems.find((base) => baseKey(base, war) === requested)
     || preferredEnemy
     || war?.problems[0];
   const targetKey = target && baseKey(target, war);
   const best = target && bestAttack(target, war);
   useEffect(() => {
-    visibleTarget.current = targetKey;
-  }, [targetKey]);
+    visibleTarget.current = targetKey && !reportId ? { key: targetKey, reportId } : null;
+  }, [targetKey, reportId]);
 
   if (!war) {
     return <div className="arena-container battle-page"><p role="status">{error || "Loading battlefield…"}</p>
@@ -173,7 +180,6 @@ export default function WarRoomClientView({ warId }) {
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
   const canAttack = user && enemyTarget && remaining > 0 && war.status === "battle" && !error;
   const showMobileAttackBar = Boolean(battling && side && user && target);
-  const report = war.attacks.find((attack) => attack.submission_id === params.get("report"));
   const attackUrl = target && `/problems/${encodeURIComponent(target.problem_id)}?${new URLSearchParams({ warId, target: targetKey })}`;
 
   async function resetTraining() {
@@ -235,7 +241,20 @@ export default function WarRoomClientView({ warId }) {
         Battle Day is live. Defense traps are locked and attacks are open.
         {side && !enemyTarget && preferredEnemy && <> <button type="button" onClick={() => setSelection(baseKey(preferredEnemy, war))}>Select enemy target</button></>}
       </p>}
-      {report && <p className="battle-notice" role="status">Attack recorded on base {report.target_position}. {report.stars_earned}/3 stars earned. The map shows each base’s best attack.</p>}
+      {report && <section className="battle-debrief" aria-labelledby="battle-debrief-title" role="status">
+        <div>
+          <p className="battle-kicker">Attack debrief</p>
+          <h2 id="battle-debrief-title">Base {report.data.target_position}{report.base && ` · ${report.base.title}`}</h2>
+        </div>
+        <dl>
+          <div><dt>Attack result</dt><dd>{report.data.stars_earned}/3 stars · {report.data.destruction_pct}% destruction</dd></div>
+          <div><dt>Clan score</dt><dd>{report.starsAdded > 0 ? `+${report.starsAdded}` : "0"} {report.starsAdded === 1 ? "star" : "stars"} added</dd></div>
+          <div><dt>Base’s best destruction</dt><dd>{report.destructionChange === 0 ? "Unchanged"
+            : `${report.destructionChange > 0 ? "+" : ""}${report.destructionChange} pts to ${report.data.destruction_pct}%`}</dd></div>
+        </dl>
+        {report.starsAdded === 0 && report.destructionChange === 0 && report.data.stars_earned > 0 &&
+          <p className="battle-muted">An earlier attack still holds the base’s best result.</p>}
+      </section>}
       <div id={ended ? "final-battlefield" : undefined} className="battle-layout" data-preparing={preparing} data-live-battle={battling || ended}>
         <section className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
