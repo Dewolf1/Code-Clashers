@@ -101,3 +101,5 @@
   .battle-layout[data-live-battle="true"] > .battle-intel { grid-area: intel; }
   .battle-layout[data-live-battle="true"] > .battle-feed { grid-area: feed; }
 }
+
+.war-ledger__replays { display: grid; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
