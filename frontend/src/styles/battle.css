@@ -230,3 +230,14 @@
   .battle-node { transition: none; }
   .battle-node:hover { translate: none; }
 }
+
+.battle-node__intel {
+  display: grid;
+  gap: 3px;
+  max-width: 100%;
+  font-size: .75rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: var(--color-ink-2);
+}
+.battle-node__intel > span:first-child { color: #edc088; font-weight: 700; }

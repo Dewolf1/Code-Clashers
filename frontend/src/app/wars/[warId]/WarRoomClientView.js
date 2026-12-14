@@ -218,7 +218,7 @@ export default function WarRoomClientView({ warId }) {
         <section className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} latest={recentKey} onSelect={setSelection} />)}
+            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} latest={recentKey} onSelect={setSelection} showBattleIntel={battling} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
