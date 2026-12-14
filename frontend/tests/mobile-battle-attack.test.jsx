@@ -156,3 +156,50 @@ it("emphasizes tactical matches while keeping every base visible and the target 
   fireEvent.click(filters.getByRole("button", { name: "All bases" }));
   expect([gate, keep, tower].every((base) => base.dataset.filterMatch === undefined)).toBe(true);
 });
+
+it("lets spectators switch clan perspectives while keeping inspections public and read-only", async () => {
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", attacks: [],
+    problems: [
+      { assigned_to_clan: "ember", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [],
+        tag: "Private assignment", assigned_warrior_uid: "ash" },
+    ],
+    spells: [
+      { spell_id: "rage", cast_by_clan: "ember", target_slot: 1, spell_type: "rage" },
+      { spell_id: "wall", cast_by_clan: "river", target_slot: 1, spell_type: "defensive_wall" },
+      { spell_id: "freeze", cast_by_clan: "river", target_slot: 1, spell_type: "freeze" },
+      { spell_id: "recon", cast_by_clan: "ember", target_slot: 1, spell_type: "recon",
+        effect_summary: "Private recon details" },
+    ],
+  };
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "observer", clan_id: "elsewhere" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  render(<WarRoom warId="winter" />);
+
+  const controls = within(await screen.findByRole("group", { name: "Spectator perspective" }));
+  screen.getByRole("region", { name: "Allied territory · Ember" });
+  fireEvent.click(screen.getByRole("button", { name: /Base 1, Keep/ }));
+  const selected = within(screen.getByRole("region", { name: "Selected base" }));
+  selected.getByText(/Enemy base/);
+  const effects = within(selected.getByRole("region", { name: "Public spell effects" }));
+  effects.getByText("Rage · Ember");
+  effects.getByText("Defensive Wall · River");
+  expect(effects.queryByText(/Freeze|Recon/)).toBeNull();
+
+  fireEvent.click(controls.getByRole("button", { name: "View as River" }));
+  expect(controls.getByRole("button", { name: "View as River" }).getAttribute("aria-pressed")).toBe("true");
+  screen.getByRole("region", { name: "Enemy territory · Ember" });
+  selected.getByText(/Allied base/);
+  selected.getByRole("heading", { name: "Keep" });
+  expect(screen.queryByText(/Private assignment/)).toBeNull();
+  expect(screen.queryByRole("link", { name: "Prepare attack" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Cast / })).toBeNull();
+
+  load.mockResolvedValue({ ...war, status: "ended" });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+  await screen.findByText("Final log");
+  expect(screen.queryByText(/Recon/)).toBeNull();
+});

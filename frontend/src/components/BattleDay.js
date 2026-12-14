@@ -68,10 +68,26 @@ export function BattleSpells({ war, base, clanId, officer, offline, onRefresh })
   );
 }
 
-export function BattleFeed({ war, live, onSelect }) {
+export function SpectatorSpellEffects({ war, base }) {
+  const spells = spellsForBase(war, base)
+    .filter((spell) => spell.spell_type !== "recon" && WAR_SPELLS[spell.spell_type]);
+  return <section className="battle-arsenal" aria-label="Public spell effects">
+    <h3><Sparkles size={17} aria-hidden="true" /> Public spell effects</h3>
+    {spells.length ? spells.map((spell) => {
+      const { name, description } = WAR_SPELLS[spell.spell_type];
+      const clan = spell.cast_by_clan === war.clan_a_id ? war.clan_a_name : war.clan_b_name;
+      return <div key={spell.spell_id} className="battle-spell">
+        <Sparkles size={17} aria-hidden="true" />
+        <div><strong>{name} · {clan}</strong><small>{description}</small></div>
+      </div>;
+    }) : <p className="battle-muted">No public spells on this base.</p>}
+  </section>;
+}
+
+export function BattleFeed({ war, live, onSelect, spectator = false }) {
   const [filter, setFilter] = useState("all");
   const activity = battleActivity(war)
-    .filter((event) => event.data.spell_type !== "recon" || war.status === "ended")
+    .filter((event) => event.data.spell_type !== "recon" || (!spectator && war.status === "ended"))
     .sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
   const latest = activity[0];
   const rows = activity.filter((entry) => filter === "all" || entry.type === filter).slice(0, 20);
