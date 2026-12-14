@@ -90,7 +90,7 @@ export function BattleFeed({ war, live, onSelect }) {
           <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
       </div>
       {rows.length ? <ul aria-label="Recent battle activity">
-        {rows.map(({ type, data, id, at, clan, base, title }) => {
+        {rows.map(({ type, data, id, at, clan, base, title, starsAdded, destructionChange }) => {
           const isAttack = type === "attack";
           const side = clan === war.clan_a_id ? "a" : "b";
           const Icon = isAttack ? Swords : SPELL_ICONS[data.spell_type] || Sparkles;
@@ -99,7 +99,13 @@ export function BattleFeed({ war, live, onSelect }) {
             <div className="battle-feed__entry">
               <strong>{title}</strong>
               <span>{war[`clan_${side}_name`]} · {base ? `Base ${base.slot_position} · ${base.title}` : "Battlefield"}</span>
-              {isAttack && <span>{data.destruction_pct}% destruction{typeof data.war_stars_added === "number" && ` · +${data.war_stars_added} to clan score`}</span>}
+              {isAttack && <span>{data.destruction_pct}% destruction</span>}
+              {isAttack && <span className="battle-feed__score-change">
+                {starsAdded > 0 && `+${starsAdded} ${starsAdded === 1 ? "star" : "stars"} to clan score`}
+                {starsAdded > 0 && destructionChange !== 0 && " · "}
+                {destructionChange !== 0 && `${destructionChange > 0 ? "+" : ""}${destructionChange} pts base destruction`}
+                {starsAdded === 0 && destructionChange === 0 && "No score change"}
+              </span>}
             </div>
             <div className="battle-feed__result">
               {isAttack && <StarRating stars={data.stars_earned} size={14} />}
