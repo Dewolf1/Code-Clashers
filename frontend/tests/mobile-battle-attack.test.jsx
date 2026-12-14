@@ -282,3 +282,33 @@ it("tracks the selected base’s scoring attempt and unlocks its dated replay li
   expect(history.getAllByRole("listitem")).toHaveLength(1);
   history.getByText("1. Other");
 });
+
+it("updates the clan attack total and lists available warriors with their assignments", async () => {
+  const hit = (uid) => ({ attacker_uid: uid, attacker_clan_id: "ember", target_position: 1,
+    stars_earned: 0, destruction_pct: 0 });
+  const war = {
+    war_id: "winter", status: "battle", war_size: 5, attacks_per_member: 2,
+    clan_a_id: "ember", clan_b_id: "river", clan_a_name: "Ember", clan_b_name: "River",
+    attacks: [hit("ash"), hit("coal"), hit("coal")], spells: [],
+    problems: [{ assigned_to_clan: "river", slot_position: 1, title: "Gate", defense_traps: [], assigned_warrior_uid: "ash" }],
+  };
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  vi.spyOn(api, "getWarLobby").mockResolvedValue({ war, roster: [
+    { uid: "ash", name: "Ash" }, { uid: "coal", name: "Coal" }, { uid: "sky", name: "Sky" },
+  ] });
+  render(<WarRoom warId="winter" />);
+  const panel = within(await screen.findByRole("region", { name: "Clan attacks remaining" }));
+  await panel.findByText("3 attacks left");
+  const ash = within(panel.getByText("Ash").closest("li"));
+  ash.getByText("1 attack left");
+  fireEvent.click(ash.getByRole("button", { name: "Base 1 · Gate" }));
+  within(panel.getByText("Sky").closest("li")).getByText("No assigned target");
+  expect(panel.queryByText("Coal")).toBeNull();
+
+  load.mockResolvedValue({ ...war, attacks: [...war.attacks, hit("ash"), hit("sky"), hit("sky")] });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+  await panel.findByText("0 attacks left");
+  panel.getByText("Every warrior has used their attacks.");
+});

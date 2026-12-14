@@ -13,7 +13,7 @@ import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
 import BattleTerritory, { matchesTacticalFilter } from "@/components/BattleTerritory";
 import WarChatHUD from "@/components/WarChatHUD";
-import { BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
+import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
 import "@/styles/battle-day.css";
@@ -40,7 +40,7 @@ export default function WarRoomClientView({ warId }) {
   const [mapFilter, setMapFilter] = useState("all");
   const [spectatorSide, setSpectatorSide] = useState("a");
   const [sawPreparation, setSawPreparation] = useState(false);
-  const [roster, setRoster] = useState([]);
+  const [roster, setRoster] = useState(null);
   const [streamOnline, setStreamOnline] = useState(false);
   const [trainingReset, setTrainingReset] = useState(false);
   const [trainingError, setTrainingError] = useState("");
@@ -139,20 +139,21 @@ export default function WarRoomClientView({ warId }) {
     return () => clearTimeout(timer);
   }, [deadline]);
 
+  const side = war ? battleSide(war, user) : null;
+  const needsRoster = !demo && Boolean(side && user?.clan_id && (preparing || battling));
   useEffect(() => {
-    if (!preparing || !user?.clan_id) return;
+    if (!needsRoster) return;
     let active = true;
     api.getWarLobby().then((lobby) => {
       if (active) setRoster(lobby.war?.war_id === warId ? lobby.roster : []);
     }).catch(() => { if (active) setRoster([]); });
     return () => { active = false; };
-  }, [preparing, user?.clan_id, warId, revision]);
+  }, [needsRoster, user?.clan_id, warId, revision]);
 
   useEffect(() => {
     if (hasRating) refreshUser();
   }, [hasRating, refreshUser]);
 
-  const side = war ? battleSide(war, user) : null;
   const remaining = war ? attacksLeft(war, user?.uid) : 0;
   const enemy = side === "a" ? "b" : "a";
   const alliedBases = side ? war.problems.filter((base) => base.assigned_to_clan === war[`clan_${side}_id`]) : [];
@@ -249,7 +250,7 @@ export default function WarRoomClientView({ warId }) {
         {side && <dl><div><dt>Allied bases armed</dt><dd>{armed}/{alliedBases.length}</dd></div>
           <div><dt>Targets assigned</dt><dd>{assigned.length}/{enemyBases.length}</dd></div></dl>}
       </section>}
-      {preparing && side && !demo && <ClanBattlePlan war={war} roster={roster} targets={enemyBases} uid={user?.uid}
+      {preparing && side && !demo && <ClanBattlePlan war={war} roster={roster ?? []} targets={enemyBases} uid={user?.uid}
         offline={Boolean(error)} onSelect={(base) => inspectBase(baseKey(base, war))}
         onRefresh={() => setRevision((value) => value + 1)} />}
       {battling && myTarget && <p className="battle-notice">
@@ -308,7 +309,7 @@ export default function WarRoomClientView({ warId }) {
             <h2>{target.title}</h2>
             <span className={`battle-difficulty badge-${target.difficulty}`}>{target.difficulty}</span>
             {preparing ? side ? <PreparationPanel key={targetKey} war={war} target={target} clanId={war[`clan_${side}_id`]} user={user}
-              roster={roster} offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />
+              roster={roster ?? []} offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />
               : <p className="battle-muted">Clan members can scout and prepare defenses.</p> : <>
             <div className="battle-intel__stats">
               <div><span>Best attack</span><StarRating stars={best?.stars_earned ?? 0} size={21} /></div>
@@ -346,6 +347,8 @@ export default function WarRoomClientView({ warId }) {
           <Swords size={16} aria-hidden="true" /> Prepare attack
         </Link> : <button className="btn-primary" type="button" disabled>Prepare attack</button>}
       </section>}
+      {battling && needsRoster && <ClanAttackAvailability war={war} roster={roster} targets={enemyBases}
+        onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
       {battling && side && !demo && user && <WarChatHUD warId={warId} uid={user.uid} />}
     </div>
   );
