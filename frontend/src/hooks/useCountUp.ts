@@ -23,7 +23,7 @@ export function useCountUp(target: number, duration = 900, enabled = true) {
   const prevTargetRef = useRef(0);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || duration <= 0) {
       prevTargetRef.current = target;
       setCount(target);
       return;

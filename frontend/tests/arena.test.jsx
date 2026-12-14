@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StarRating from "@/components/StarRating";
 import BattleTimer from "@/components/BattleTimer";
@@ -9,6 +9,7 @@ import LeaderboardTable from "@/components/LeaderboardTable";
 import WarChatHUD from "@/components/WarChatHUD";
 import AccountDialog from "@/components/AccountDialog";
 import { ToastProvider, toast } from "@/context/ToastContext";
+import { useCountUp } from "@/hooks/useCountUp";
 import { UserProvider, useUser } from "@/context/UserContext";
 import { api } from "@/lib/api";
 import { selectWarrior, sessionToken } from "@/lib/session";
@@ -89,6 +90,27 @@ it("orders standings, maps tiers and completes the animated rating", () => {
   screen.getByText("Silver");
   act(() => vi.advanceTimersByTime(600));
   screen.getByText("1700");
+});
+
+it.each([0, -100])("jumps straight to the target when the duration is %i", (duration) => {
+  vi.useFakeTimers();
+  const values = [];
+  const { result, rerender } = renderHook((props) => {
+    const count = useCountUp(props.target, props.duration);
+    values.push(count);
+    return count;
+  }, { initialProps: { target: 100, duration } });
+  // No frames have been advanced, so the update was immediate.
+  expect(result.current).toBe(100);
+
+  // A later animation must start from the reached target, not from NaN.
+  rerender({ target: 200, duration: 500 });
+  act(() => vi.advanceTimersByTime(100));
+  expect(result.current).toBeGreaterThan(100);
+  expect(result.current).toBeLessThan(200);
+  act(() => vi.advanceTimersByTime(500));
+  expect(result.current).toBe(200);
+  expect(values.some(Number.isNaN)).toBe(false);
 });
 
 it("authenticates clan chat, ignores malformed frames, deduplicates events and disconnects", async () => {
