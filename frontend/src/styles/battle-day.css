@@ -103,3 +103,34 @@
 }
 
 .war-ledger__replays { display: grid; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
+
+.battle-mobile-attack { display: none; }
+
+@media (max-width: 850px) {
+  .battle-page[data-mobile-attack-bar="true"] {
+    --mobile-attack-inset: calc(72px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--mobile-attack-inset) + 20px);
+  }
+  .battle-page[data-mobile-attack-bar="true"] .prep-chat--floating {
+    bottom: calc(var(--mobile-attack-inset) + 12px);
+  }
+  .battle-mobile-attack {
+    position: fixed;
+    z-index: var(--z-sticky);
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    height: var(--mobile-attack-inset);
+    padding: 10px max(12px, env(safe-area-inset-right, 0px))
+      calc(10px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    border-top: 1px solid #6a5136;
+    background: #171a22;
+    box-shadow: 0 -8px 24px #0006;
+  }
+  .battle-mobile-attack__target { display: grid; gap: 3px; min-width: 0; }
+  .battle-mobile-attack__target strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .battle-mobile-attack__target span { color: var(--battle-gold); font-size: .8rem; }
+  .battle-mobile-attack .btn-primary { min-height: 44px; padding-inline: 10px; font-size: .85rem; white-space: nowrap; }
+}

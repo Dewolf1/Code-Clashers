@@ -151,6 +151,7 @@ export default function WarRoomClientView({ warId }) {
   const previousRecon = enemyTarget && war.spells.find((spell) => spell.spell_type === "recon" &&
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
   const canAttack = user && enemyTarget && remaining > 0 && war.status === "battle" && !error;
+  const showMobileAttackBar = Boolean(battling && side && user && target);
   const report = war.attacks.find((attack) => attack.submission_id === params.get("report"));
   const attackUrl = target && `/problems/${encodeURIComponent(target.problem_id)}?${new URLSearchParams({ warId, target: targetKey })}`;
 
@@ -173,7 +174,7 @@ export default function WarRoomClientView({ warId }) {
   }
 
   return (
-    <div className="arena-container battle-page">
+    <div className="arena-container battle-page" data-mobile-attack-bar={showMobileAttackBar}>
       <header className="battle-title">
         <div><span className="battle-kicker">{demo ? "Training exercise" : `${war.war_size}v${war.war_size} Clan War`}</span><h1>War Room</h1></div>
         {war.tournament_id && <Link href={`/tournaments?cup=${war.tournament_id}`} className="battle-text-link">Tournament bracket →</Link>}
@@ -259,6 +260,15 @@ export default function WarRoomClientView({ warId }) {
           {!demo && user && <WarChatHUD warId={warId} uid={user.uid} inline />}
         </div>}
       </div>
+      {showMobileAttackBar && <section className="battle-mobile-attack" aria-label="Battle Day attack controls">
+        <div className="battle-mobile-attack__target">
+          <strong title={target.title}>Base {target.slot_position} · {target.title}</strong>
+          <span>{remaining} {remaining === 1 ? "attack" : "attacks"} left</span>
+        </div>
+        {canAttack ? <Link href={attackUrl} className="btn-primary">
+          <Swords size={16} aria-hidden="true" /> Prepare attack
+        </Link> : <button className="btn-primary" type="button" disabled>Prepare attack</button>}
+      </section>}
       {battling && side && !demo && user && <WarChatHUD warId={warId} uid={user.uid} />}
     </div>
   );
