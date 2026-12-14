@@ -110,3 +110,49 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
   expect(screen.getByRole("button", { name: /Base 1, Gate/ }).getAttribute("aria-pressed")).toBe("true");
 });
+
+it("emphasizes tactical matches while keeping every base visible and the target selected", async () => {
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River",
+    problems: [
+      { assigned_to_clan: "ember", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [], assigned_warrior_uid: "ash" },
+      { assigned_to_clan: "river", slot_position: 2, title: "Tower", defense_traps: [] },
+    ],
+    attacks: [{ attacker_uid: "mate", attacker_clan_id: "ember", target_position: 2, stars_earned: 3, destruction_pct: 100 }],
+    spells: [
+      { spell_id: "wall", cast_by_clan: "ember", target_slot: 1, spell_type: "defensive_wall" },
+      { spell_id: "recon", cast_by_clan: "ember", target_slot: 1, spell_type: "recon" },
+    ],
+  };
+  vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  render(<WarRoom warId="winter" />);
+
+  const filters = within(await screen.findByRole("group", { name: "Tactical map filters" }));
+  await filters.findByRole("button", { name: "My assigned targets" });
+  const allied = within(screen.getByRole("region", { name: "Allied territory" }));
+  const enemy = within(screen.getByRole("region", { name: "Enemy territory" }));
+  const gate = allied.getByRole("button", { name: /Gate/ });
+  const keep = enemy.getByRole("button", { name: /Keep/ });
+  const tower = enemy.getByRole("button", { name: /Tower/ });
+  fireEvent.click(tower);
+
+  for (const [label, matches] of [
+    ["Stars available", [gate, keep]],
+    ["My assigned targets", [keep]],
+    ["Active spells", [gate]],
+  ]) {
+    const button = filters.getByRole("button", { name: label });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect([gate, keep, tower].filter((base) => base.dataset.filterMatch === "true")).toEqual(matches);
+    expect(allied.getAllByRole("button")).toHaveLength(1);
+    expect(enemy.getAllByRole("button")).toHaveLength(2);
+    expect(tower.getAttribute("aria-pressed")).toBe("true");
+  }
+  fireEvent.click(filters.getByRole("button", { name: "All bases" }));
+  expect([gate, keep, tower].every((base) => base.dataset.filterMatch === undefined)).toBe(true);
+});

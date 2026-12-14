@@ -18,6 +18,13 @@ import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
 import "@/styles/battle-day.css";
 
+const MAP_FILTERS = [
+  ["all", "All bases"],
+  ["stars", "Stars available"],
+  ["assigned", "My assigned targets"],
+  ["spells", "Active spells"],
+];
+
 const PHASE = { battle: "Battle Day", preparation: "Preparation Day", ended: "War complete", searching: "Searching" };
 
 export default function WarRoomClientView({ warId }) {
@@ -30,6 +37,7 @@ export default function WarRoomClientView({ warId }) {
   const [revision, setRevision] = useState(0);
   const [selection, setTargetSelection] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
+  const [mapFilter, setMapFilter] = useState("all");
   const [sawPreparation, setSawPreparation] = useState(false);
   const [roster, setRoster] = useState([]);
   const [streamOnline, setStreamOnline] = useState(false);
@@ -258,8 +266,14 @@ export default function WarRoomClientView({ warId }) {
       <div id={ended ? "final-battlefield" : undefined} className="battle-layout" data-preparing={preparing} data-live-battle={battling || ended}>
         <section className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
+          {battling && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Tactical map filters">
+            {MAP_FILTERS.filter(([value]) => value !== "assigned" || (side && user)).map(([value, label]) =>
+              <button key={value} type="button" aria-pressed={mapFilter === value} onClick={() => setMapFilter(value)}>
+                {label}
+              </button>)}
+          </div>}
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} />)}
+            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}

@@ -151,3 +151,22 @@
 .battle-debrief dl > div { flex: 1 1 10rem; padding: 8px 10px; border-radius: 5px; background: #15171d; }
 .battle-debrief dt { color: var(--color-ink-2); font-size: .75rem; }
 .battle-debrief dd { color: #edc088; font-weight: 700; }
+
+.battle-map-filters {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--battle-line);
+}
+.battle-node[data-filter-match="true"] .battle-node__crest {
+  box-shadow: inset 0 0 12px #edc08844, 0 0 12px #edc08855;
+  border-color: #edc088;
+}
+.battle-node[data-filter-match="false"] .battle-node__crest { filter: saturate(.2); }
+.battle-node__match {
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #161a21;
+  background: #edc088;
+  font-size: .68rem;
+  font-weight: 700;
+  text-shadow: none;
+}
