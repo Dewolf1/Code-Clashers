@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Castle, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
 import { api } from "@/lib/api";
-import { watchWarSnapshot } from "@/lib/war-sync";
+import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
 import { attacksLeft, battleActivity, baseKey, battleSide, bestAttack } from "@/lib/battle";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
@@ -46,11 +46,16 @@ export default function WarRoomClientView({ warId }) {
   const [trainingError, setTrainingError] = useState("");
   const demo = warId === "demo_war";
 
+  const [catchUp, setCatchUp] = useState(null);
+  const missedUpdates = useRef(false);
+  const streamInterrupted = useRef(false);
   const syncRef = useRef(null);
   const visibleTarget = useRef(null);
 
   useEffect(() => {
     let previousEvents = null;
+    let lastSeen = null;
+    const markAway = () => { missedUpdates.current = true; };
     let highlightTimer;
     const sync = watchWarSnapshot(
       () => api.getWar(warId),
@@ -69,22 +74,34 @@ export default function WarRoomClientView({ warId }) {
             highlightTimer = setTimeout(() => setRecentBases(null), 8000);
           }
         }
+        if (document.hidden || navigator.onLine === false) {
+          markAway();
+        } else if (!streamInterrupted.current || nextWar.status === "ended" || !lastSeen) {
+          if (missedUpdates.current && lastSeen) {
+            setCatchUp(summarizeMissedActivity(lastSeen, nextWar, activity));
+          }
+          missedUpdates.current = false;
+          lastSeen = { events, war: nextWar };
+        }
         previousEvents = events;
         setWar(nextWar);
         if (nextWar.status === "preparation") setSawPreparation(true);
         setError("");
       },
-      (err) => setError(err.message || "Unable to reach the war server."),
+      (err) => { markAway(); setError(err.message || "Unable to reach the war server."); },
     );
     syncRef.current = sync;
     const wake = () => {
-      if (!document.hidden) void sync.refresh();
+      if (document.hidden) markAway();
+      else void sync.refresh();
     };
+    window.addEventListener("offline", markAway);
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
     return () => {
       sync.stop();
       clearTimeout(highlightTimer);
+      window.removeEventListener("offline", markAway);
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
@@ -117,10 +134,15 @@ export default function WarRoomClientView({ warId }) {
       refresh = setTimeout(() => void syncRef.current?.refresh(), 100);
     };
     stream.onopen = () => {
+      streamInterrupted.current = false;
       setStreamOnline(true);
       void syncRef.current?.refresh();
     };
-    stream.onerror = () => setStreamOnline(false);
+    stream.onerror = () => {
+      streamInterrupted.current = true;
+      missedUpdates.current = true;
+      setStreamOnline(false);
+    };
     stream.onmessage = ({ data }) => {
       try {
         const { type } = JSON.parse(data);
@@ -327,7 +349,7 @@ export default function WarRoomClientView({ warId }) {
             {spectator && <SpectatorSpellEffects war={war} base={target} />}
           </> : <p className="battle-muted">No bases assigned.</p>}
         </section>
-        {(battling || ended) && <BattleFeed war={war} spectator={spectator} live={battling && streamOnline && !error} onSelect={inspectBase} />}
+        {(battling || ended) && <BattleFeed war={war} catchUp={catchUp} onDismiss={() => setCatchUp(null)} spectator={spectator} live={battling && streamOnline && !error} onSelect={inspectBase} />}
         {preparing && side && <div className="prep-coordination">
           <section className="prep-orders" aria-labelledby="prep-orders-title">
             <h2 id="prep-orders-title"><ClipboardList size={20} aria-hidden="true" /> Attack Plan</h2>

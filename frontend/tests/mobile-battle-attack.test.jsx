@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import WarRoom from "@/app/wars/[warId]/WarRoomClientView";
 import { api } from "@/lib/api";
@@ -311,4 +311,45 @@ it("updates the clan attack total and lists available warriors with their assign
   fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
   await panel.findByText("0 attacks left");
   panel.getByText("Every warrior has used their attacks.");
+});
+
+it.each(["network", "stream"])("summarizes a %s reconnect and reveals the first missed action beyond the filtered feed", async (connection) => {
+  const war = { war_id: "winter", status: "battle", war_size: 5, clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", attacks: [], spells: [], problems: [], clan_a_stars: 2 };
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "observer" });
+  const stream = { close: vi.fn() };
+  vi.spyOn(api, "warEvents").mockReturnValue(stream);
+  render(<WarRoom warId="winter" />);
+  const feed = within(await screen.findByRole("region", { name: "Battle Feed" }));
+  expect(feed.queryByText("While you were away")).toBeNull();
+  fireEvent.click(feed.getByRole("button", { name: "Attacks" }));
+  if (connection === "stream") act(() => stream.onerror());
+  else fireEvent(window, new Event("offline"));
+  load.mockResolvedValue({ ...war, clan_a_stars: 3, clan_a_destruction: 10,
+    attacks: Array.from({ length: 21 }, (_, index) => ({
+      submission_id: `hit-${index}`, attacker_uid: "ash", attacker_clan_id: "ember",
+      target_position: 1, stars_earned: 1, destruction_pct: 50, submitted_at: "2026-12-15T12:02:00Z",
+    })),
+    spells: [
+      { spell_id: "scan", spell_type: "recon", cast_by_clan: "ember", created_at: "2026-12-15T11:59:00Z" },
+      { spell_id: "wall/one", spell_type: "defensive_wall", cast_by_clan: "river", created_at: "2026-12-15T12:01:00Z" },
+    ],
+  });
+  if (connection === "stream") {
+    fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+    await feed.findAllByText("ash");
+    expect(feed.queryByText("While you were away")).toBeNull();
+    act(() => stream.onopen());
+  } else {
+    fireEvent(window, new Event("online"));
+  }
+  const notice = within(await feed.findByRole("region", { name: "While you were away" }));
+  notice.getByText("21 attacks · 1 spell · Ember +1 star, +10 pts destruction");
+  const link = notice.getByRole("link", { name: "First missed action" });
+  fireEvent.click(link);
+  expect(document.activeElement.id).toBe("feed-spell:wall/one");
+  expect(decodeURIComponent(link.hash.slice(1))).toBe(document.activeElement.id);
+  fireEvent.click(notice.getByRole("button", { name: "Dismiss" }));
+  expect(feed.queryByText("While you were away")).toBeNull();
 });

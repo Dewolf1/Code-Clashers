@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Activity, Binoculars, Clock3, Film, Flag, Shield, Snowflake, Sparkles, Swords, Trophy, Zap } from "lucide-react";
 import StarRating from "./StarRating";
@@ -129,13 +130,16 @@ export function SpectatorSpellEffects({ war, base }) {
   </section>;
 }
 
-export function BattleFeed({ war, live, onSelect, spectator = false }) {
+export function BattleFeed({ war, live, onSelect, spectator = false, catchUp, onDismiss }) {
   const [filter, setFilter] = useState("all");
   const activity = battleActivity(war)
     .filter((event) => event.data.spell_type !== "recon" || (!spectator && war.status === "ended"))
     .sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
+  const [revealed, setRevealed] = useState(null);
+  const firstIndex = catchUp ? activity.findIndex(({ type, id }) => `${type}:${id}` === catchUp.first) : -1;
+  const limit = catchUp && revealed === catchUp.first ? Math.max(20, firstIndex + 1) : 20;
   const latest = activity[0];
-  const rows = activity.filter((entry) => filter === "all" || entry.type === filter).slice(0, 20);
+  const rows = activity.filter((entry) => filter === "all" || entry.type === filter).slice(0, limit);
 
   return (
     <section className="battle-feed" aria-labelledby="battle-feed-title">
@@ -143,6 +147,15 @@ export function BattleFeed({ war, live, onSelect, spectator = false }) {
         <h2 id="battle-feed-title"><Activity size={20} aria-hidden="true" /> Battle Feed</h2>
         <span className="battle-feed__status" data-live={live}>{war.status === "ended" ? "Final log" : live ? "Live" : "Polling updates"}</span>
       </header>
+      {firstIndex >= 0 && <section className="battle-notice" aria-label="While you were away">
+        <h3>While you were away</h3>
+        <p role="status">{catchUp.attacks} {catchUp.attacks === 1 ? "attack" : "attacks"} · {catchUp.spells} {catchUp.spells === 1 ? "spell" : "spells"}
+          {" · "}{catchUp.changes.join(" · ") || "No score change"}</p>
+        <a className="battle-text-link" href={`#feed-${encodeURIComponent(catchUp.first)}`} onClick={() => {
+          flushSync(() => { setFilter("all"); setRevealed(catchUp.first); });
+          document.getElementById(`feed-${catchUp.first}`)?.focus();
+        }}>First missed action</a>{" · "}<button type="button" onClick={onDismiss}>Dismiss</button>
+      </section>}
       <span className="sr-only" role="status">{live && latest && (latest.type === "attack"
         ? `${latest.data.attacker_name || latest.data.attacker_uid} earned ${latest.data.stars_earned} stars on base ${latest.data.target_position}`
         : `${WAR_SPELLS[latest.data.spell_type]?.name || "Spell"} cast on base ${latest.data.target_slot}`)}</span>
@@ -155,7 +168,7 @@ export function BattleFeed({ war, live, onSelect, spectator = false }) {
           const isAttack = type === "attack";
           const side = clan === war.clan_a_id ? "a" : "b";
           const Icon = isAttack ? Swords : SPELL_ICONS[data.spell_type] || Sparkles;
-          return <li key={id} data-side={side}>
+          return <li key={`${type}:${id}`} id={`feed-${type}:${id}`} tabIndex={-1} data-side={side}>
             <Icon size={17} aria-hidden="true" />
             <div className="battle-feed__entry">
               <strong>{title}</strong>
