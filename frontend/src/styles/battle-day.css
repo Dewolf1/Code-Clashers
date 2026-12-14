@@ -137,3 +137,17 @@
 
 .battle-feed__entry .battle-feed__score-change { color: #edc088; }
 .battle-node[data-recent="true"] .battle-node__crest { outline: 2px solid #edc088; outline-offset: 2px; }
+
+.battle-debrief {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #725841;
+  border-radius: 8px;
+  background: #211b16;
+}
+.battle-debrief h2 { font: 800 1.45rem var(--font-display); }
+.battle-debrief dl { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.battle-debrief dl > div { flex: 1 1 10rem; padding: 8px 10px; border-radius: 5px; background: #15171d; }
+.battle-debrief dt { color: var(--color-ink-2); font-size: .75rem; }
+.battle-debrief dd { color: #edc088; font-weight: 700; }

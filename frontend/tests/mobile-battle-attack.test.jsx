@@ -2,13 +2,17 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import WarRoom from "@/app/wars/[warId]/WarRoomClientView";
 import { api } from "@/lib/api";
+import { battleMapUrl } from "@/lib/battle";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+let search = "";
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(search) }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ refreshUser: vi.fn() }) }));
 vi.mock("@/components/WarChatHUD", () => ({ default: () => null }));
 
 afterEach(() => {
   cleanup();
+  search = "";
   vi.restoreAllMocks();
 });
 
@@ -69,4 +73,40 @@ it("highlights live activity without moving the selection and disables spent att
   load.mockResolvedValue({ ...war, status: "ended" });
   fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Battle Day attack controls" })).toBeNull());
+});
+
+it.each([
+  ["winning", "+1 star added", "+20 pts to 80%"],
+  ["repeat", "0 stars added", "Unchanged"],
+])("returns to the recorded base and debriefs the %s attack", async (reportId, score, destruction) => {
+  const warId = "winter";
+  const war = {
+    war_id: warId, war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", spells: [],
+    problems: [
+      { assigned_to_clan: "river", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 2, title: "Keep", defense_traps: [] },
+    ],
+    attacks: [
+      ["first", 1, 60], ["winning", 2, 80], ["repeat", 2, 70], ["later", 3, 100],
+    ].map(([submission_id, stars_earned, destruction_pct]) => ({
+      submission_id, stars_earned, destruction_pct, target_position: 2,
+      attacker_clan_id: "ember", attacker_uid: "ash", attacker_name: "Ash",
+    })),
+  };
+  search = new URL(battleMapUrl(warId, "b-2", reportId), window.location.origin).search;
+  vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+
+  render(<WarRoom warId={warId} />);
+  const debrief = within(await screen.findByRole("status", { name: "Base 2 · Keep" }));
+  debrief.getByText(reportId === "winning" ? "2/3 stars · 80% destruction" : "2/3 stars · 70% destruction");
+  debrief.getByText(score);
+  debrief.getByText(destruction);
+  if (reportId === "repeat") debrief.getByText("An earlier attack still holds the base’s best result.");
+
+  expect(screen.getByRole("button", { name: /Base 2, Keep/ }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
+  expect(screen.getByRole("button", { name: /Base 1, Gate/ }).getAttribute("aria-pressed")).toBe("true");
 });
