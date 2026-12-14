@@ -32,9 +32,10 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
         return true;
       }
 
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+      const totalSeconds = Math.ceil(diff / 1000);
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
       const isCritical = diff <= warningSeconds * 1000;
 
       setTimeLeft({ hours, minutes, seconds, isExpired: false, isCritical });
