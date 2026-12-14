@@ -2,6 +2,21 @@ import { Castle, Shield } from "lucide-react";
 import StarRating from "./StarRating";
 import { baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
+export function matchesTacticalFilter(base, war, { filter, side, playerSide, playerUid }) {
+  if (filter === "stars") {
+    return (bestAttack(base, war)?.stars_earned ?? 0) < 3;
+  }
+  if (filter === "assigned") {
+    return Boolean(playerSide && playerUid && side !== playerSide && base.assigned_warrior_uid === playerUid);
+  }
+  if (filter === "spells") {
+    return spellsForBase(war, base).some(
+      (spell) => spell.spell_type !== "recon" && Boolean(WAR_SPELLS[spell.spell_type]?.name),
+    );
+  }
+  return false;
+}
+
 export default function BattleTerritory({ war, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
   const clanId = war[`clan_${side}_id`];
   const relation = viewSide ? (side === viewSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
@@ -32,11 +47,7 @@ export default function BattleTerritory({ war, side, playerSide, viewSide = play
             destruction != null && destruction < 100 && `${destruction}% destruction · Tiebreak room`,
           ].filter(Boolean) : [];
           const filtering = intel && filter !== "all";
-          const matches = filtering && {
-            stars: stars < 3,
-            assigned: Boolean(playerSide && playerUid && side !== playerSide && base.assigned_warrior_uid === playerUid),
-            spells: spellNames.length > 0,
-          }[filter];
+          const matches = filtering && matchesTacticalFilter(base, war, { filter, side, playerSide, playerUid });
           const marker = side === playerSide
             ? base.defense_traps.length ? `${base.defense_traps.length} armed` : "Unarmed"
             : assignment ? "Assigned" : playerSide ? "Open" : "Base";
