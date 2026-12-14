@@ -24,7 +24,7 @@ afterEach(() => {
 
 it.each([0,1,2,3])("lights exactly %i stars", stars => {
   render(<StarRating stars={stars} animate />);
-  const row = screen.getByLabelText(stars + " out of 3 stars");
+  const row = screen.getByRole("img", { name: stars + " out of 3 stars" });
   expect(row.querySelectorAll(".animate-star-slam")).toHaveLength(stars);
   expect(row.querySelectorAll('[style*="drop-shadow"]')).toHaveLength(stars);
 });

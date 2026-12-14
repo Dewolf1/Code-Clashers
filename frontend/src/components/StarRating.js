@@ -24,6 +24,7 @@ export default function StarRating({ stars = 0, size = 20, animate = false, clas
   return (
     <div
       className={`inline-flex items-center gap-1.5 ${className}`}
+      role="img"
       aria-label={`${stars} out of 3 stars`}
     >
       {[0, 1, 2].map((idx) => {
