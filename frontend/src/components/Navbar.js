@@ -123,7 +123,7 @@ export default function Navbar() {
           {/* Mobile Hamburger */}
           <button
             className="min-[1536px]:hidden flex flex-col gap-1.5 p-2 rounded-lg hover:bg-[var(--color-paper-2)] transition-colors"
-            aria-label="Open navigation menu"
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((o) => !o)}
           >
