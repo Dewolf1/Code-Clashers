@@ -81,6 +81,20 @@ it("resets timer when deadline is removed or invalid and resumes on valid replac
   screen.getByText("00:09:58");
 });
 
+it("rounds remaining seconds up through minute rollovers and the final fraction of a second", () => {
+  vi.useFakeTimers();
+  const { rerender } = render(<BattleTimer targetTime={Date.now() + 59900} />);
+  screen.getByText("00:01:00");
+  act(() => vi.advanceTimersByTime(1000));
+  screen.getByText("00:00:59");
+
+  rerender(<BattleTimer targetTime={Date.now() + 900} />);
+  screen.getByText("00:00:01");
+  act(() => vi.advanceTimersByTime(1000));
+  screen.getByText("00:00:00");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it("orders standings, maps tiers and completes the animated rating", () => {
   vi.useFakeTimers();
   render(<LeaderboardTable entries={[{rank:2,uid:"b",name:"River",elo_rating:1200},
