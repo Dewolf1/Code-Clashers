@@ -170,3 +170,9 @@
   font-weight: 700;
   text-shadow: none;
 }
+
+.base-attack-history { width: 100%; text-align: left; }
+.base-attack-history ol { list-style: none; padding: 0; margin: 6px 0; }
+.base-attack-history li { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid var(--battle-line); }
+.base-attack-history li span { color: var(--color-ink-2); font-size: .85rem; }
+.base-attack-history small { color: var(--battle-gold); }

@@ -13,7 +13,7 @@ import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
 import BattleTerritory, { matchesTacticalFilter } from "@/components/BattleTerritory";
 import WarChatHUD from "@/components/WarChatHUD";
-import { BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
+import { BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
 import "@/styles/battle-day.css";
@@ -322,6 +322,7 @@ export default function WarRoomClientView({ warId }) {
               clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
               offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
             </>}
+            {(battling || ended) && <BaseAttackHistory war={war} base={target} best={best} />}
             {spectator && <SpectatorSpellEffects war={war} base={target} />}
           </> : <p className="battle-muted">No bases assigned.</p>}
         </section>
