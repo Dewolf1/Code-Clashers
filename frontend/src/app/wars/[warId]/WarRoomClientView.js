@@ -7,7 +7,7 @@ import { Castle, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from
 import { api } from "@/lib/api";
 import { watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
-import { attacksLeft, attackingBase, baseKey, battleSide, bestAttack } from "@/lib/battle";
+import { attacksLeft, battleActivity, baseKey, battleSide, bestAttack } from "@/lib/battle";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
@@ -28,6 +28,7 @@ export default function WarRoomClientView({ warId }) {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState(null);
+  const [recentBases, setRecentBases] = useState(null);
   const [sawPreparation, setSawPreparation] = useState(false);
   const [roster, setRoster] = useState([]);
   const [streamOnline, setStreamOnline] = useState(false);
@@ -36,11 +37,29 @@ export default function WarRoomClientView({ warId }) {
   const demo = warId === "demo_war";
 
   const syncRef = useRef(null);
+  const visibleTarget = useRef(null);
 
   useEffect(() => {
+    let previousEvents = null;
+    let highlightTimer;
     const sync = watchWarSnapshot(
       () => api.getWar(warId),
       (nextWar) => {
+        const activity = battleActivity(nextWar);
+        const events = new Set(activity.map(({ type, id }) => `${type}:${id}`));
+        if (previousEvents && nextWar.status === "battle") {
+          const touched = new Set(activity
+            .filter(({ type, id, base }) => base && !previousEvents.has(`${type}:${id}`))
+            .map(({ base }) => baseKey(base, nextWar)));
+          if (touched.size) {
+            const currentTarget = visibleTarget.current;
+            setSelection((selected) => selected || currentTarget);
+            setRecentBases(touched);
+            clearTimeout(highlightTimer);
+            highlightTimer = setTimeout(() => setRecentBases(null), 8000);
+          }
+        }
+        previousEvents = events;
         setWar(nextWar);
         if (nextWar.status === "preparation") setSawPreparation(true);
         setError("");
@@ -55,6 +74,7 @@ export default function WarRoomClientView({ warId }) {
     document.addEventListener("visibilitychange", wake);
     return () => {
       sync.stop();
+      clearTimeout(highlightTimer);
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
@@ -122,14 +142,8 @@ export default function WarRoomClientView({ warId }) {
     if (hasRating) refreshUser();
   }, [hasRating, refreshUser]);
 
-  if (!war) {
-    return <div className="arena-container battle-page"><p role="status">{error || "Loading battlefield…"}</p>
-      {error && <button className="btn-secondary" onClick={() => setRevision((value) => value + 1)}>Retry</button>}
-    </div>;
-  }
-
-  const side = battleSide(war, user);
-  const remaining = attacksLeft(war, user?.uid);
+  const side = war ? battleSide(war, user) : null;
+  const remaining = war ? attacksLeft(war, user?.uid) : 0;
   const enemy = side === "a" ? "b" : "a";
   const alliedBases = side ? war.problems.filter((base) => base.assigned_to_clan === war[`clan_${side}_id`]) : [];
   const enemyBases = side ? war.problems.filter((base) => base.assigned_to_clan === war[`clan_${enemy}_id`]) : [];
@@ -139,14 +153,21 @@ export default function WarRoomClientView({ warId }) {
   const preferredEnemy = myTarget
     || enemyBases.find((base) => !bestAttack(base, war)) || enemyBases[0];
   const requested = selection || params.get("target");
-  const target = war.problems.find((base) => baseKey(base, war) === requested)
+  const target = war?.problems.find((base) => baseKey(base, war) === requested)
     || preferredEnemy
-    || war.problems[0];
+    || war?.problems[0];
   const targetKey = target && baseKey(target, war);
   const best = target && bestAttack(target, war);
-  const latestAttack = battling && war.attacks.at(-1);
-  const recentBase = latestAttack && attackingBase(war, latestAttack);
-  const recentKey = recentBase && baseKey(recentBase, war);
+  useEffect(() => {
+    visibleTarget.current = targetKey;
+  }, [targetKey]);
+
+  if (!war) {
+    return <div className="arena-container battle-page"><p role="status">{error || "Loading battlefield…"}</p>
+      {error && <button className="btn-secondary" onClick={() => setRevision((value) => value + 1)}>Retry</button>}
+    </div>;
+  }
+
   const enemyTarget = side && target?.assigned_to_clan === war[`clan_${enemy}_id`];
   const previousRecon = enemyTarget && war.spells.find((spell) => spell.spell_type === "recon" &&
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
@@ -219,7 +240,7 @@ export default function WarRoomClientView({ warId }) {
         <section className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} latest={recentKey} onSelect={setSelection} showBattleIntel={battling} />)}
+            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}

@@ -55,15 +55,28 @@ export function replayUrl(warId, eventId) {
 }
 
 export function battleActivity(war) {
-  const attacks = war.attacks.map((attack, index) => ({
-    type: "attack",
-    data: attack,
-    id: attack.submission_id || `attack-${index}`,
-    at: Date.parse(attack.submitted_at) || null,
-    clan: attack.attacker_clan_id,
-    base: attackingBase(war, attack),
-    title: attack.attacker_name || attack.attacker_uid,
-  }));
+  const bestByBase = new Map();
+  const attacks = war.attacks.map((attack, index) => {
+    const base = attackingBase(war, attack);
+    const key = base && baseKey(base, war);
+    const previous = bestByBase.get(key);
+    const oldStars = previous?.stars_earned ?? 0;
+    const oldDestruction = previous?.destruction_pct ?? 0;
+    const improves = key && (attack.stars_earned > oldStars ||
+      (attack.stars_earned === oldStars && attack.destruction_pct > oldDestruction));
+    if (improves) bestByBase.set(key, attack);
+    return {
+      type: "attack",
+      data: attack,
+      id: attack.submission_id || `attack-${index}`,
+      at: Date.parse(attack.submitted_at) || null,
+      clan: attack.attacker_clan_id,
+      base,
+      title: attack.attacker_name || attack.attacker_uid,
+      starsAdded: improves ? attack.stars_earned - oldStars : 0,
+      destructionChange: improves ? Number((attack.destruction_pct - oldDestruction).toFixed(2)) : 0,
+    };
+  });
   const spells = war.spells.map((spell, index) => ({
     type: "spell",
     data: spell,

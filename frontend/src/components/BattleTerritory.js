@@ -2,7 +2,7 @@ import { Castle, Shield } from "lucide-react";
 import StarRating from "./StarRating";
 import { baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
-export default function BattleTerritory({ war, side, playerSide, selected, latest, onSelect, selectable = true, showBattleIntel = false }) {
+export default function BattleTerritory({ war, side, playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false }) {
   const clanId = war[`clan_${side}_id`];
   const relation = playerSide ? (side === playerSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
   const preparing = war.status === "preparation";
@@ -33,7 +33,7 @@ export default function BattleTerritory({ war, side, playerSide, selected, lates
             ? base.defense_traps.length ? `${base.defense_traps.length} armed` : "Unarmed"
             : base.tag ? "Assigned" : "Open";
           return (
-            <button key={key} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key}
+            <button key={key} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key || recentBases?.has(key)}
               aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}`}
               onClick={() => onSelect(key)}>
               <span className="battle-node__crest">

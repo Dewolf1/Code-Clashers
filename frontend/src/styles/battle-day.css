@@ -134,3 +134,6 @@
   .battle-mobile-attack__target span { color: var(--battle-gold); font-size: .8rem; }
   .battle-mobile-attack .btn-primary { min-height: 44px; padding-inline: 10px; font-size: .85rem; white-space: nowrap; }
 }
+
+.battle-feed__entry .battle-feed__score-change { color: #edc088; }
+.battle-node[data-recent="true"] .battle-node__crest { outline: 2px solid #edc088; outline-offset: 2px; }
