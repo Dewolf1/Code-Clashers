@@ -13,7 +13,7 @@ import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
 import BattleTerritory from "@/components/BattleTerritory";
 import WarChatHUD from "@/components/WarChatHUD";
-import { BattleFeed, BattleSpells, WarResults } from "@/components/BattleDay";
+import { BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
 import "@/styles/battle-day.css";
@@ -38,6 +38,7 @@ export default function WarRoomClientView({ warId }) {
   const [selection, setTargetSelection] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
   const [mapFilter, setMapFilter] = useState("all");
+  const [spectatorSide, setSpectatorSide] = useState("a");
   const [sawPreparation, setSawPreparation] = useState(false);
   const [roster, setRoster] = useState([]);
   const [streamOnline, setStreamOnline] = useState(false);
@@ -183,6 +184,9 @@ export default function WarRoomClientView({ warId }) {
     </div>;
   }
 
+  const spectator = !side && (preparing || battling || ended);
+  const viewSide = side || (spectator ? spectatorSide : null);
+  const viewTargetLabel = viewSide ? target?.assigned_to_clan === war[`clan_${viewSide}_id`] ? "Allied base" : "Enemy base" : "Base";
   const enemyTarget = side && target?.assigned_to_clan === war[`clan_${enemy}_id`];
   const previousRecon = enemyTarget && war.spells.find((spell) => spell.spell_type === "recon" &&
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
@@ -266,6 +270,13 @@ export default function WarRoomClientView({ warId }) {
       <div id={ended ? "final-battlefield" : undefined} className="battle-layout" data-preparing={preparing} data-live-battle={battling || ended}>
         <section className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
+          {spectator && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Spectator perspective">
+            {["a", "b"].map((team) => (
+              <button key={team} type="button" aria-pressed={spectatorSide === team} onClick={() => setSpectatorSide(team)}>
+                View as {war[`clan_${team}_name`]}
+              </button>
+            ))}
+          </div>}
           {battling && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Tactical map filters">
             {MAP_FILTERS.filter(([value]) => value !== "assigned" || (side && user)).map(([value, label]) =>
               <button key={value} type="button" aria-pressed={mapFilter === value} onClick={() => setMapFilter(value)}>
@@ -273,7 +284,7 @@ export default function WarRoomClientView({ warId }) {
               </button>)}
           </div>}
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
+            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
@@ -282,7 +293,7 @@ export default function WarRoomClientView({ warId }) {
         </section>
         <section id="selected-war-base" tabIndex={-1} className="battle-intel" aria-label="Selected base">
           {target ? <>
-            <span className="battle-kicker"><Crosshair size={16} aria-hidden="true" /> {enemyTarget ? "Enemy base" : side ? "Allied base" : "Base"} {String(target.slot_position).padStart(2, "0")}</span>
+            <span className="battle-kicker"><Crosshair size={16} aria-hidden="true" /> {viewTargetLabel} {String(target.slot_position).padStart(2, "0")}</span>
             <div className="battle-intel__crest" data-side={targetKey[0]}><Castle size={47} strokeWidth={1.5} aria-hidden="true" /></div>
             <h2>{target.title}</h2>
             <span className={`battle-difficulty badge-${target.difficulty}`}>{target.difficulty}</span>
@@ -301,9 +312,10 @@ export default function WarRoomClientView({ warId }) {
               clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
               offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
             </>}
+            {spectator && <SpectatorSpellEffects war={war} base={target} />}
           </> : <p className="battle-muted">No bases assigned.</p>}
         </section>
-        {(battling || ended) && <BattleFeed war={war} live={battling && streamOnline && !error} onSelect={inspectBase} />}
+        {(battling || ended) && <BattleFeed war={war} spectator={spectator} live={battling && streamOnline && !error} onSelect={inspectBase} />}
         {preparing && side && <div className="prep-coordination">
           <section className="prep-orders" aria-labelledby="prep-orders-title">
             <h2 id="prep-orders-title"><ClipboardList size={20} aria-hidden="true" /> Attack Plan</h2>

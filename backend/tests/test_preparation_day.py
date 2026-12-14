@@ -76,6 +76,18 @@ class TestPreparationDay(unittest.TestCase):
         self.assertEqual(self.call("alpha").json()["status"], "battle")
         self.assertEqual(self.base("mate", "b")["tag"], "Mate")
 
+        spell = {"spell_type": "rage", "target_slot": 1}
+        self.call("alpha", "POST", "/spells", json=spell).raise_for_status()
+        self.assertEqual(self.call("outsider", "POST", "/spells", json=spell).status_code, 403)
+        for response in (self.call("outsider"), self.client.get(self.url)):
+            response.raise_for_status()
+            view = response.json()
+            self.assertEqual([item["spell_type"] for item in view["spells"]], ["rage"])
+            for base in view["problems"]:
+                self.assertIsNone(base["tag"])
+                self.assertIsNone(base["assigned_warrior_uid"])
+                self.assertEqual(base["defense_traps"], [])
+
     def test_readiness_is_clan_private_and_tracks_assignment_changes(self):
         mate = self.warriors["mate"]
         ready = {"ready": True}
