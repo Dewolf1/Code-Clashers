@@ -157,6 +157,44 @@ it("emphasizes tactical matches while keeping every base visible and the target 
   expect([gate, keep, tower].every((base) => base.dataset.filterMatch === undefined)).toBe(true);
 });
 
+it("explains when a tactical map filter matches no bases and clears on All bases", async () => {
+  const war = {
+    war_id: "quiet", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River",
+    problems: [
+      { assigned_to_clan: "ember", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [] },
+    ],
+    attacks: [],
+    spells: [],
+  };
+  vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  render(<WarRoom warId="quiet" />);
+
+  const filters = within(await screen.findByRole("group", { name: "Tactical map filters" }));
+  await filters.findByRole("button", { name: "My assigned targets" });
+  const gate = screen.getByRole("button", { name: /Gate/ });
+  const keep = screen.getByRole("button", { name: /Keep/ });
+  fireEvent.click(keep);
+  expect(keep.getAttribute("aria-pressed")).toBe("true");
+
+  for (const label of ["My assigned targets", "Active spells"]) {
+    fireEvent.click(filters.getByRole("button", { name: label }));
+    expect(screen.getByText(`No bases match ${label}.`).getAttribute("role")).toBe("status");
+    expect([gate, keep].every((base) => base.dataset.filterMatch === "false")).toBe(true);
+    expect(keep.getAttribute("aria-pressed")).toBe("true");
+  }
+
+  fireEvent.click(gate);
+  expect(gate.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(filters.getByRole("button", { name: "All bases" }));
+  expect(screen.queryByText(/No bases match/)).toBeNull();
+  expect([gate, keep].every((base) => base.dataset.filterMatch === undefined)).toBe(true);
+});
+
 it("lets spectators switch clan perspectives while keeping inspections public and read-only", async () => {
   const war = {
     war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",

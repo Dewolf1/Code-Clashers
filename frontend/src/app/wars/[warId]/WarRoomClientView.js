@@ -11,7 +11,7 @@ import { attacksLeft, battleActivity, baseKey, battleSide, bestAttack } from "@/
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
-import BattleTerritory from "@/components/BattleTerritory";
+import BattleTerritory, { matchesTacticalFilter } from "@/components/BattleTerritory";
 import WarChatHUD from "@/components/WarChatHUD";
 import { BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
@@ -212,6 +212,13 @@ export default function WarRoomClientView({ warId }) {
     document.getElementById("selected-war-base")?.focus();
   }
 
+  const activeFilterLabel = MAP_FILTERS.find(([value]) => value === mapFilter)?.[1];
+  const hasFilterMatches = !battling || mapFilter === "all" || ["a", "b"].some((team) =>
+    war.problems
+      .filter((base) => base.assigned_to_clan === war[`clan_${team}_id`])
+      .some((base) => matchesTacticalFilter(base, war, { filter: mapFilter, side: team, playerSide: side, playerUid: user?.uid })),
+  );
+
   return (
     <div className="arena-container battle-page" data-mobile-attack-bar={showMobileAttackBar}>
       <header className="battle-title">
@@ -283,6 +290,9 @@ export default function WarRoomClientView({ warId }) {
                 {label}
               </button>)}
           </div>}
+          {battling && mapFilter !== "all" && !hasFilterMatches && (
+            <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
+          )}
           <div className="battle-field__terrain">
             {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
