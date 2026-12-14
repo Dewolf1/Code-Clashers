@@ -1,8 +1,8 @@
 import { Castle, Shield } from "lucide-react";
 import StarRating from "./StarRating";
-import { baseKey, bestAttack } from "@/lib/battle";
+import { baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
-export default function BattleTerritory({ war, side, playerSide, selected, latest, onSelect, selectable = true }) {
+export default function BattleTerritory({ war, side, playerSide, selected, latest, onSelect, selectable = true, showBattleIntel = false }) {
   const clanId = war[`clan_${side}_id`];
   const relation = playerSide ? (side === playerSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
   const preparing = war.status === "preparation";
@@ -15,19 +15,35 @@ export default function BattleTerritory({ war, side, playerSide, selected, lates
       <div className="battle-nodes">
         {bases.map((base) => {
           const key = baseKey(base, war);
-          const stars = bestAttack(base, war)?.stars_earned ?? 0;
+          const best = bestAttack(base, war);
+          const stars = best?.stars_earned ?? 0;
+          const intel = showBattleIntel && war.status === "battle";
+          const destruction = best?.destruction_pct;
+          const spellNames = intel ? spellsForBase(war, base)
+            .filter((spell) => spell.spell_type !== "recon")
+            .map((spell) => WAR_SPELLS[spell.spell_type]?.name)
+            .filter(Boolean) : [];
+          const details = intel ? [
+            `${stars} earned · ${3 - stars} available`,
+            base.tag && `Assigned to ${base.tag}`,
+            ...spellNames,
+            destruction != null && destruction < 100 && `${destruction}% destruction · Tiebreak room`,
+          ].filter(Boolean) : [];
           const marker = side === playerSide
             ? base.defense_traps.length ? `${base.defense_traps.length} armed` : "Unarmed"
             : base.tag ? "Assigned" : "Open";
           return (
             <button key={key} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key}
-              aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : `${stars} of 3 stars`}`}
+              aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}`}
               onClick={() => onSelect(key)}>
               <span className="battle-node__crest">
                 <Castle size={23} aria-hidden="true" />
                 <small>{String(base.slot_position).padStart(2, "0")}</small>
               </span>
               {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(base.tag)}>{marker}</span> : <StarRating stars={stars} size={12} />}
+              {intel && <span className="battle-node__intel">
+                {details.map((detail) => <span key={detail}>{detail}</span>)}
+              </span>}
             </button>
           );
         })}
