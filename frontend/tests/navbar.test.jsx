@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Navbar from "@/components/Navbar";
 import { sounds } from "@/lib/sounds";
@@ -30,7 +30,52 @@ it("names the mobile navigation toggle after its current action from the keyboar
   expect(toggle("Close navigation menu").getAttribute("aria-expanded")).toBe("true");
   expect(drawer()).not.toBeNull();
 
-  await user.keyboard("[Space]");
+  await user.keyboard("{ }");
   expect(toggle("Open navigation menu").getAttribute("aria-expanded")).toBe("false");
   expect(drawer()).toBeNull();
+});
+
+it("closes the mobile drawer on Escape and returns focus to the toggle", async () => {
+  vi.spyOn(sounds, "playClick").mockImplementation(() => {});
+
+  const user = userEvent.setup();
+  render(<Navbar />);
+
+  // Find the hamburger button
+  const toggle = screen.getByRole("button", {
+    name: "Open navigation menu",
+  });
+
+  // Open the drawer
+  await user.click(toggle);
+
+  // Find the navigation link
+   const mobileDrawer = screen.getByRole("navigation", {
+  name: "Mobile Navigation",
+});
+
+const navLink = within(mobileDrawer).getByRole("link", {
+  name: "War Room",
+});
+
+
+  // Move focus to the navigation link
+  navLink.focus();
+  expect(document.activeElement).toBe(navLink);
+
+  // Press Escape
+  await user.keyboard("{Escape}");
+
+  // Check that the drawer closes
+  expect(
+    screen.queryByRole("navigation", {
+      name: "Mobile Navigation",
+    })
+  ).toBeNull();
+
+  // Check aria-expanded
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+  // Check focus returns to hamburger
+  expect(document.activeElement).toBe(toggle);
 });
