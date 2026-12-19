@@ -176,3 +176,15 @@
 .base-attack-history li { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid var(--battle-line); }
 .base-attack-history li span { color: var(--color-ink-2); font-size: .85rem; }
 .base-attack-history small { color: var(--battle-gold); }
+
+.battle-score-preview {
+  width: 100%;
+  display: grid;
+  gap: .6rem;
+  padding: .85rem;
+  border: 1px dashed #866748;
+  border-radius: .65rem;
+  background: #211c18;
+  text-align: left;
+}
+.battle-score-preview p { font-size: .82rem; color: var(--color-ink-2); }
