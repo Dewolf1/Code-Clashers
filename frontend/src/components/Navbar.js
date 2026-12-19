@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, Suspense, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Users } from "lucide-react";
@@ -71,6 +71,24 @@ function EloBadge() {
 export default function Navbar() {
   const { unread } = useSocial();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuToggleRef = useRef(null);
+
+  useEffect(() => {
+  if (!menuOpen) return;
+
+  const handleKeyDown = (event) => {
+    if (event.key === "Escape") {
+      setMenuOpen(false);
+      menuToggleRef.current?.focus();
+    }
+  };
+
+  document.addEventListener("keydown", handleKeyDown);
+
+  return () => {
+    document.removeEventListener("keydown", handleKeyDown);
+  };
+}, [menuOpen]);
 
   return (
     <header className="w-full border-b border-[var(--color-rule)] bg-[var(--color-paper)]/90 backdrop-blur-md sticky top-0 z-[var(--z-sticky-nav)]">
@@ -122,6 +140,7 @@ export default function Navbar() {
 
           {/* Mobile Hamburger */}
           <button
+            ref={menuToggleRef}
             className="min-[1536px]:hidden flex flex-col gap-1.5 p-2 rounded-lg hover:bg-[var(--color-paper-2)] transition-colors"
             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={menuOpen}
