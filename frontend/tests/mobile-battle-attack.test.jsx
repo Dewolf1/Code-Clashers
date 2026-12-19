@@ -353,3 +353,35 @@ it.each(["network", "stream"])("summarizes a %s reconnect and reveals the first 
   fireEvent.click(notice.getByRole("button", { name: "Dismiss" }));
   expect(feed.queryByText("While you were away")).toBeNull();
 });
+
+it("projects only newly earned stars and keeps the live scoreboard unchanged", async () => {
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", clan_a_stars: 11, clan_b_stars: 12,
+    problems: [
+      { assigned_to_clan: "ember", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [] },
+    ],
+    attacks: [{ attacker_uid: "ash", attacker_clan_id: "ember", target_position: 1, stars_earned: 2, destruction_pct: 100 }],
+    spells: [],
+  };
+  vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+
+  render(<WarRoom warId="winter" />);
+  const panel = () => within(screen.getByRole("region", { name: "Score preview" }));
+  await screen.findByText("Ember 12 · River 12");
+  panel().getByText(/Higher clan destruction breaks the tie/);
+  for (const name of ["0 stars", "1 star", "2 stars"]) {
+    fireEvent.click(panel().getByRole("button", { name }));
+    panel().getByText("Ember 11 · River 12");
+    panel().getByText("+0 stars to Ember. Ember would trail by 1.");
+  }
+  fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
+  panel().getByText("River 15 · Ember 11");
+  panel().getByText("+3 stars to River. River would lead by 4.");
+  const live = within(screen.getByRole("region", { name: "War score" }));
+  live.getByText("11");
+  live.getByText("12");
+});

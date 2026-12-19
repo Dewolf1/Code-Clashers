@@ -18,6 +18,31 @@ import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
 import "@/styles/battle-day.css";
 
+function ScorePreview({ war, target, best }) {
+  const [stars, setStars] = useState(3);
+  const defense = target.assigned_to_clan === war.clan_a_id ? "a" : "b";
+  const attack = defense === "a" ? "b" : "a";
+  const added = Math.max(0, stars - (best?.stars_earned ?? 0));
+  const projected = war[`clan_${attack}_stars`] + added;
+  const opposing = war[`clan_${defense}_stars`];
+  const clan = war[`clan_${attack}_name`];
+
+  return <section className="battle-score-preview" aria-label="Score preview">
+    <h3 className="battle-kicker">Score preview</h3>
+    <p>What if {clan} earns this many stars?</p>
+    <div className="battle-feed__filters" role="group" aria-label="Hypothetical attack stars">
+      {[0, 1, 2, 3].map((value) => <button type="button" key={value} aria-pressed={stars === value}
+        aria-label={`${value} ${value === 1 ? "star" : "stars"}`} onClick={() => setStars(value)}>{value} ★</button>)}
+    </div>
+    <div aria-live="polite" aria-atomic="true">
+      <strong>{clan} {projected} · {war[`clan_${defense}_name`]} {opposing}</strong>
+      <p>+{added} {added === 1 ? "star" : "stars"} to {clan}. {projected === opposing
+        ? "Stars would be tied. Higher clan destruction breaks the tie. Equal destruction is a draw."
+        : `${clan} would ${projected > opposing ? "lead" : "trail"} by ${Math.abs(projected - opposing)}.`}</p>
+    </div>
+  </section>;
+}
+
 const MAP_FILTERS = [
   ["all", "All bases"],
   ["stars", "Stars available"],
@@ -341,6 +366,7 @@ export default function WarRoomClientView({ warId }) {
             {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
             {canAttack ? <Link href={attackUrl} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
               : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
+            {battling && <ScorePreview key={`preview-${targetKey}`} war={war} target={target} best={best} />}
             {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
               clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
               offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
