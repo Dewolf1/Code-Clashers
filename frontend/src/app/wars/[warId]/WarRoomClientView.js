@@ -260,6 +260,13 @@ export default function WarRoomClientView({ warId }) {
     document.getElementById("selected-war-base")?.focus();
   }
 
+  const comms = {
+    warId, uid: user?.uid, selected: targetKey, onInspect: inspectBase,
+    bases: war.problems.map((base) => ({
+      key: baseKey(base, war),
+      label: `${base.assigned_to_clan === war.clan_a_id ? war.clan_a_name : war.clan_b_name} · Base ${base.slot_position} · ${base.title}`,
+    })),
+  };
   const activeFilterLabel = MAP_FILTERS.find(([value]) => value === mapFilter)?.[1];
   const hasFilterMatches = !battling || mapFilter === "all" || ["a", "b"].some((team) =>
     war.problems
@@ -383,7 +390,7 @@ export default function WarRoomClientView({ warId }) {
               <button type="button" onClick={() => setSelection(baseKey(base, war))}><strong>Base {base.slot_position} · {base.title}</strong><span>{base.tag}</span></button>
             </li>)}</ul> : <p className="battle-muted">Select an enemy base to claim it or assign it to a clanmate.</p>}
           </section>
-          {!demo && user && <WarChatHUD warId={warId} uid={user.uid} inline />}
+          {!demo && user && <WarChatHUD {...comms} inline />}
         </div>}
       </div>
       {showMobileAttackBar && <section className="battle-mobile-attack" aria-label="Battle Day attack controls">
@@ -397,7 +404,7 @@ export default function WarRoomClientView({ warId }) {
       </section>}
       {battling && needsRoster && <ClanAttackAvailability war={war} roster={roster} targets={enemyBases}
         onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
-      {battling && side && !demo && user && <WarChatHUD warId={warId} uid={user.uid} />}
+      {battling && side && !demo && user && <WarChatHUD {...comms} />}
     </div>
   );
 }
