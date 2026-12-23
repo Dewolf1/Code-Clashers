@@ -111,3 +111,35 @@ it("links each warrior's replayable attacks from the contribution ledger", async
   await openReplay(link.searchParams.get("event"));
   expect(screen.getByRole("slider").value).toBe("3");
 });
+
+it("jumps to lead changes, exact ties and destruction swings at their original replay steps", async () => {
+  const attacks = [
+    ["a", 1, 60], ["b", 1, 50], ["b", 1, 60], ["b", 1, 70],
+    ["b", 1, 75], ["a", 1, 55], ["a", 2, 100], ["b", 3, 100],
+  ].map(([attacker_clan_id, stars_earned, destruction_pct], index) => ({
+    attacker_clan_id, stars_earned, destruction_pct, target_position: 1,
+    submission_id: String(index), attacker_name: `Warrior ${index}`,
+    submitted_at: `2026-08-01T12:0${index + 1}:00Z`,
+  }));
+  vi.spyOn(api, "getWar").mockResolvedValue({
+    ...war, attacks: [...attacks.reverse(), { ...war.attacks[1], submitted_at: null }],
+    problems: [...war.problems, { assigned_to_clan: "a", slot_position: 1, title: "Ember Gate" }],
+  });
+  const user = userEvent.setup();
+  await openReplay();
+  const timeline = within(screen.getByRole("region", { name: "Timeline" }));
+  await user.click(timeline.getByRole("button", { name: "Turning points" }));
+  expect(timeline.getAllByRole("listitem")).toHaveLength(6);
+  timeline.getByText("Stars tied · Ember leads on destruction");
+  timeline.getByText("Stars and destruction tied");
+  timeline.getByText("Azure takes the star lead");
+  expect(timeline.queryByText("Freeze")).toBeNull();
+  expect(timeline.queryByText("Warrior 4")).toBeNull();
+  expect(timeline.queryByText("Warrior 5")).toBeNull();
+  await user.click(timeline.getByText("Stars tied · Azure leads on destruction"));
+  expect(screen.getByRole("slider").value).toBe("5");
+  within(screen.getByRole("complementary")).getByText("Stars tied · Azure leads on destruction");
+  const score = within(screen.getByRole("region", { name: "Score at selected action" }));
+  score.getByText("14% destruction");
+  score.getByText("12% destruction");
+});

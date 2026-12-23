@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Crosshair, Film, Link2, Pause, Play, SkipBack, SkipForward, Sparkles, Swords } from "lucide-react";
 import { api } from "@/lib/api";
@@ -22,12 +22,38 @@ function ReplayScore({ war, score }) {
   </section>;
 }
 
+function replayTimeline(war) {
+  const activity = battleActivity(war);
+  const events = activity.filter((entry) => entry.at !== null).sort((a, b) => a.at - b.at);
+  const undated = activity.filter((entry) => entry.at === null);
+  let previousStars = 0;
+  let previousLead = 0;
+  for (const [index, event] of events.entries()) {
+    if (event.type !== "attack") continue;
+    const { a, b } = replayFrame(war, events, index + 1).score;
+    const stars = a.stars - b.stars;
+    const lead = Math.sign(stars || a.destruction - b.destruction);
+    const leader = lead > 0 ? war.clan_a_name : war.clan_b_name;
+    if (!stars && (previousStars || lead !== previousLead)) {
+      event.highlight = lead
+        ? `Stars tied · ${leader} leads on destruction`
+        : "Stars and destruction tied";
+    } else if (stars && (lead !== previousLead || !previousStars)) {
+      event.highlight = `${leader} takes the star lead`;
+    }
+    previousStars = stars;
+    previousLead = lead;
+  }
+  return { events, undated };
+}
+
 function ActionDetails({ event, war }) {
   if (!event) return <div className="replay-action"><h2>Opening position</h2><p className="battle-muted">No recorded action has played yet.</p></div>;
   const side = event.clan === war.clan_a_id ? "a" : "b";
   const attack = event.type === "attack";
   return <div className="replay-action" data-side={side}>
     <span className="battle-kicker">{attack ? "Attack" : "Spell"} · {formatTime(event.at)}</span>
+    {event.highlight && <strong className="replay-highlight">{event.highlight}</strong>}
     <h2>{event.title}</h2>
     <p>{war[`clan_${side}_name`]}{event.base && ` · Base ${event.base.slot_position} · ${event.base.title}`}</p>
     {attack ? <><StarRating stars={event.data.stars_earned} size={23} />
@@ -54,11 +80,11 @@ function Timeline({ events, step, onStep }) {
   }, [step, filter]);
 
   const visible = events.map((event, index) => ({ ...event, ordinal: index + 1 }))
-    .filter((event) => filter === "all" || filter === event.type);
+    .filter((event) => filter === "all" || filter === event.type || (filter === "turning" && event.highlight));
   return <section className="replay-timeline" aria-labelledby="timeline-title">
     <header><h2 id="timeline-title">Timeline</h2>
       <div className="battle-feed__filters" aria-label="Show timeline actions">
-        {[["all", "All"], ["attack", "Attacks"], ["spell", "Spells"]].map(([id, label]) =>
+        {[["all", "All"], ["attack", "Attacks"], ["spell", "Spells"], ["turning", "Turning points"]].map(([id, label]) =>
           <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
       </div>
     </header>
@@ -68,7 +94,9 @@ function Timeline({ events, step, onStep }) {
         <button type="button" aria-current={step === event.ordinal ? "step" : undefined} onClick={() => onStep(event.ordinal)}>
           <Icon size={17} aria-hidden="true" /><span><strong>{event.title}</strong>
             <small>{event.base ? `Base ${event.base.slot_position} · ${event.base.title}` : "Battlefield"}
-              {event.type === "attack" ? ` · ${event.data.stars_earned}★` : ""}</small></span>
+              {event.type === "attack" ? ` · ${event.data.stars_earned}★` : ""}</small>
+            {event.highlight && <strong className="replay-highlight">{event.highlight}</strong>}
+          </span>
           <time dateTime={new Date(event.at).toISOString()}>{formatTime(event.at)}</time>
         </button>
       </li>;
@@ -100,9 +128,7 @@ function ReplayShare({ path }) {
 }
 
 function ReplayPlayer({ war, warId, eventId }) {
-  const activity = battleActivity(war);
-  const events = activity.filter((entry) => entry.at !== null).sort((a, b) => a.at - b.at);
-  const undated = activity.filter((entry) => entry.at === null);
+  const { events, undated } = useMemo(() => replayTimeline(war), [war]);
   const [step, setStep] = useState(() => eventId ? events.findIndex((event) => event.id === eventId) + 1 : 0);
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
