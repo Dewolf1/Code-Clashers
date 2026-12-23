@@ -26,6 +26,48 @@ export function bestAttack(base, war) {
       (attack.stars_earned === best.stars_earned && attack.destruction_pct > best.destruction_pct) ? attack : best, null);
 }
 
+function leadingSide(stars, destruction) {
+  const margin = stars || destruction;
+  return margin > 0 ? "a" : margin < 0 ? "b" : null;
+}
+
+function battleLeader(war) {
+  return leadingSide(war.clan_a_stars - war.clan_b_stars, war.clan_a_destruction - war.clan_b_destruction);
+}
+
+// Use the recorded attack order, even if later attacks have since reversed the lead.
+export function attackDebrief(war, submissionId) {
+  const events = battleActivity(war);
+  const index = events.findIndex((event) => event.type === "attack" && event.data.submission_id === submissionId);
+  if (index < 0) return null;
+  function leaderAt(step) {
+    const { a, b } = replayFrame(war, events, step).score;
+    return leadingSide(a.stars - b.stars, a.destruction - b.destruction);
+  }
+  const leader = leaderAt(index + 1);
+  return { ...events[index], tookLead: leader && leader !== leaderAt(index) ? war[`clan_${leader}_name`] : null };
+}
+
+// Compare confirmed snapshots so a batch of attacks produces one celebration.
+export function battleImpact(previous, war, attacks) {
+  const hits = new Map();
+  for (const event of attacks) {
+    if (!event.base || (!event.starsAdded && event.destructionChange <= 0)) continue;
+    const key = baseKey(event.base, war);
+    const from = bestAttack(event.base, previous)?.stars_earned ?? 0;
+    hits.set(key, { id: event.id, from, gained: event.data.stars_earned - from });
+  }
+  if (!hits.size) return null;
+  const leader = battleLeader(war);
+  return {
+    hits,
+    id: attacks.at(-1).id,
+    leader: leader !== battleLeader(previous) ? leader : null,
+    scoringSides: ["a", "b"].filter((side) => war[`clan_${side}_stars`] > previous[`clan_${side}_stars`]),
+    stars: Math.max(...Array.from(hits.values(), (hit) => hit.gained)),
+  };
+}
+
 export function battleMapUrl(warId, target, submission) {
   const query = new URLSearchParams();
   if (target) query.set("target", target);

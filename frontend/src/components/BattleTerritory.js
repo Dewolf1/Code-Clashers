@@ -1,4 +1,4 @@
-import { Castle, Shield } from "lucide-react";
+import { Castle, Flame, Shield } from "lucide-react";
 import StarRating from "./StarRating";
 import { activeAttackers, baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
@@ -17,7 +17,15 @@ export function matchesTacticalFilter(base, war, { filter, side, playerSide, pla
   return false;
 }
 
-export default function BattleTerritory({ war, now, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
+export function BattleCastle({ destruction = 0, size = 23 }) {
+  const damage = destruction >= 100 ? "ruined" : destruction >= 50 ? "burning" : destruction > 0 ? "cracked" : undefined;
+  return <span className="battle-castle" data-damage={damage} aria-hidden="true">
+    <Castle size={size} />
+    {destruction >= 50 && <Flame className="battle-castle__fire" size={size * .68} />}
+  </span>;
+}
+
+export default function BattleTerritory({ war, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
   const clanId = war[`clan_${side}_id`];
   const relation = viewSide ? (side === viewSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
   const territoryLabel = viewSide && !playerSide ? `${relation} · ${war[`clan_${side}_name`]}` : relation;
@@ -31,6 +39,7 @@ export default function BattleTerritory({ war, now, side, playerSide, viewSide =
       <div className="battle-nodes">
         {bases.map((base) => {
           const key = baseKey(base, war);
+          const hit = impact?.hits.get(key);
           const best = bestAttack(base, war);
           const stars = best?.stars_earned ?? 0;
           const intel = showBattleIntel && war.status === "battle";
@@ -62,11 +71,11 @@ export default function BattleTerritory({ war, now, side, playerSide, viewSide =
               data-attacked={attackers.length > 0} data-filter-match={filtering ? Boolean(matches) : undefined}
               aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}${matches ? ", filter match" : ""}`}
               onClick={() => onSelect(key)}>
-              <span className="battle-node__crest">
-                <Castle size={23} aria-hidden="true" />
+              <span key={hit?.id ?? "rest"} className="battle-node__crest" data-impact={hit ? "hit" : undefined}>
+                <BattleCastle destruction={destruction} />
                 <small>{String(base.slot_position).padStart(2, "0")}</small>
               </span>
-              {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(assignment)}>{marker}</span> : <StarRating stars={stars} size={12} />}
+              {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(assignment)}>{marker}</span> : <StarRating stars={stars} size={12} animate={hit?.gained > 0} animateFrom={hit?.from} />}
               {matches && <span className="battle-node__match" aria-hidden="true">Match</span>}
               {intel && <span className="battle-node__intel">
                 {details.map((detail, index) => <span key={index} data-order={detail === base.battle_order ? detail : undefined} className={index > 0 && index <= attackers.length ? "battle-attacker" : undefined}>{detail}</span>)}

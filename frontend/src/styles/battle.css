@@ -241,3 +241,49 @@
   color: var(--color-ink-2);
 }
 .battle-node__intel > span:first-child { color: #edc088; font-weight: 700; }
+
+/* Castle condition follows the best recorded attack, including during replay. */
+.battle-castle { position: relative; display: inline-grid; place-items: center; }
+.battle-castle[data-damage]::before {
+  content: "";
+  position: absolute;
+  inset: 5% 18% 9% 18%;
+  background: #ffbd76;
+  clip-path: polygon(60% 0, 36% 43%, 64% 40%, 32% 100%, 47% 51%, 21% 57%);
+  filter: drop-shadow(0 0 3px #f95921);
+}
+.battle-castle__fire {
+  position: absolute;
+  top: -22%;
+  right: -25%;
+  color: #ffdc88;
+  fill: #ef531c;
+  filter: drop-shadow(0 0 4px #ff742baa);
+}
+.battle-castle[data-damage="ruined"] > svg:first-child {
+  color: #aca59c;
+  clip-path: polygon(0 0, 24% 0, 32% 45%, 50% 34%, 59% 52%, 100% 24%, 100% 100%, 0 100%);
+}
+.battle-castle[data-damage="ruined"] .battle-castle__fire { top: -12%; right: 0; }
+.battle-node__crest:has([data-damage="burning"], [data-damage="ruined"]) {
+  background: radial-gradient(ellipse at 50% 0%, #8b351c, #231a19 70%);
+}
+.battle-timer[data-countdown] { position: relative; color: #ffab72; }
+.battle-timer[data-countdown] .battle-timer__digits { color: inherit; }
+.battle-timer[data-countdown="seconds"] { color: #ff7569; }
+.battle-timer__fuse { width: 100%; height: 3px; background: #ffffff24; border-radius: 4px; margin-top: 4px; }
+.battle-timer__fuse > span {
+  display: block;
+  margin-inline: auto;
+  height: 100%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .battle-timer__fuse > span { transition: width 1s linear; }
+  .battle-timer[data-countdown="seconds"] .battle-timer__digits { animation: final-tick 1s ease-out infinite; }
+  @keyframes final-tick { from { transform: scale(1.12); } 35%, to { transform: scale(1); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .battle-timer, .battle-timer *, .animate-star-slam { animation: none !important; transition: none !important; }
+}

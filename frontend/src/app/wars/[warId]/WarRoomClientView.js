@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Castle, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
+import { Crown, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
+import { sounds } from "@/lib/sounds";
 import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
-import { activeAttackers, attacksLeft, battleActivity, baseKey, battleSide, bestAttack } from "@/lib/battle";
+import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack } from "@/lib/battle";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
-import BattleTerritory, { matchesTacticalFilter } from "@/components/BattleTerritory";
+import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
 import WarChatHUD from "@/components/WarChatHUD";
 import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
@@ -110,6 +111,7 @@ export default function WarRoomClientView({ warId }) {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [selection, setTargetSelection] = useState(null);
+  const [impact, setImpact] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
   const [mapFilter, setMapFilter] = useState("all");
   const [spectatorSide, setSpectatorSide] = useState("a");
@@ -131,15 +133,29 @@ export default function WarRoomClientView({ warId }) {
     let lastSeen = null;
     const markAway = () => { missedUpdates.current = true; };
     let highlightTimer;
+    let impactTimer;
     const sync = watchWarSnapshot(
       () => api.getWar(warId),
       (nextWar) => {
         const activity = battleActivity(nextWar);
         const events = new Set(activity.map(({ type, id }) => `${type}:${id}`));
         if (previousEvents && nextWar.status === "battle") {
-          const touched = new Set(activity
-            .filter(({ type, id, base }) => base && !previousEvents.has(`${type}:${id}`))
-            .map(({ base }) => baseKey(base, nextWar)));
+          const fresh = activity.filter(({ type, id, base }) => base && !previousEvents.has(`${type}:${id}`));
+          const touched = new Set(fresh.map(({ base }) => baseKey(base, nextWar)));
+          const live = !document.hidden && navigator.onLine !== false && !missedUpdates.current && !streamInterrupted.current;
+          const reset = lastSeen?.war.battle_start !== nextWar.battle_start;
+          if (!live || reset) {
+            setImpact(null);
+          } else if (lastSeen?.war.status === "battle" && fresh.length) {
+            const result = battleImpact(lastSeen.war, nextWar, fresh.filter((event) => event.type === "attack"));
+            if (result) {
+              setImpact(result);
+              clearTimeout(impactTimer);
+              impactTimer = setTimeout(() => setImpact(null), 4200);
+              if (result.leader) sounds.playBattleCue("lead");
+              else if (result.stars) sounds.playBattleCue("stars", result.stars);
+            }
+          }
           if (touched.size) {
             const currentTarget = visibleTarget.current;
             if (currentTarget) setTargetSelection((selected) => selected || currentTarget);
@@ -175,6 +191,7 @@ export default function WarRoomClientView({ warId }) {
     document.addEventListener("visibilitychange", wake);
     return () => {
       sync.stop();
+      clearTimeout(impactTimer);
       clearTimeout(highlightTimer);
       window.removeEventListener("offline", markAway);
       window.removeEventListener("online", wake);
@@ -266,8 +283,7 @@ export default function WarRoomClientView({ warId }) {
   const myTarget = user && enemyBases.find((base) => base.assigned_warrior_uid === user.uid);
   const preferredEnemy = myTarget
     || enemyBases.find((base) => !bestAttack(base, war)) || enemyBases[0];
-  const report = war && reportId && battleActivity(war)
-    .find((event) => event.type === "attack" && event.data.submission_id === reportId);
+  const report = useMemo(() => war && reportId && attackDebrief(war, reportId), [war, reportId]);
   const reportTarget = report?.base && baseKey(report.base, war);
   const requested = (selection?.reportId === reportId && selection.key) || reportTarget || params.get("target");
   function setSelection(key) {
@@ -351,15 +367,24 @@ export default function WarRoomClientView({ warId }) {
           <div className="battle-score" data-side={team} key={team}>
             <Shield size={30} aria-hidden="true" />
             <div><strong>{war[`clan_${team}_name`]}</strong><small>{side === team ? "Your clan · " : ""}{war[`clan_${team}_destruction`]}% destruction</small></div>
-            <b>{war[`clan_${team}_stars`]}</b>
+            <b key={war[`clan_${team}_stars`]} data-scored={impact?.scoringSides.includes(team)}>{war[`clan_${team}_stars`]}</b>
           </div>
         ))}
         <div className="battle-clock">
           <span className="battle-kicker" role="status">{PHASE[war.status] || war.status}</span>
-          {war.status === "battle" && war.battle_end && <BattleTimer targetTime={war.battle_end} label="Battle ends in" />}
+          {war.status === "battle" && war.battle_end && <BattleTimer battleDay targetTime={war.battle_end} label="Battle ends in" />}
           {war.status === "preparation" && war.preparation_end && <BattleTimer targetTime={war.preparation_end} label="Battle begins in" />}
         </div>
       </section>}
+      {battling && impact?.leader && <div key={impact.id} role="status" className="battle-lead" data-side={impact.leader}>
+        <Crown size={28} aria-hidden="true" />
+        <div>
+          <strong>{war[`clan_${impact.leader}_name`]} takes the lead</strong>
+          <span>{war.clan_a_stars === war.clan_b_stars
+            ? `Destruction tiebreak · ${war[`clan_${impact.leader}_destruction`]}%`
+            : `${war.clan_a_name} ${war.clan_a_stars} ★ · ${war.clan_b_name} ${war.clan_b_stars} ★`}</span>
+        </div>
+      </div>}
       {preparing && <section className="prep-briefing" aria-label="Preparation orders">
         <div><h2>Preparation Orders</h2>
           <p className="battle-muted">Scout enemy bases, arm defenses, and assign attack targets.</p></div>
@@ -380,6 +405,8 @@ export default function WarRoomClientView({ warId }) {
       {report && <section className="battle-debrief" aria-labelledby="battle-debrief-title" role="status">
         <div>
           <p className="battle-kicker">Attack debrief</p>
+          {report.tookLead && <p className="battle-kicker"><Crown size={18} aria-hidden="true" /> {report.tookLead} took the lead</p>}
+          <StarRating key={report.id} stars={report.data.stars_earned} animate size={24} />
           <h2 id="battle-debrief-title">Base {report.data.target_position}{report.base && ` · ${report.base.title}`}</h2>
         </div>
         <dl>
@@ -411,7 +438,7 @@ export default function WarRoomClientView({ warId }) {
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
+            {["a", "b"].map((team) => <BattleTerritory impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
@@ -421,7 +448,7 @@ export default function WarRoomClientView({ warId }) {
         <section id="selected-war-base" tabIndex={-1} className="battle-intel" aria-label="Selected base">
           {target ? <>
             <span className="battle-kicker"><Crosshair size={16} aria-hidden="true" /> {viewTargetLabel} {String(target.slot_position).padStart(2, "0")}</span>
-            <div className="battle-intel__crest" data-side={targetKey[0]}><Castle size={47} strokeWidth={1.5} aria-hidden="true" /></div>
+            <div className="battle-intel__crest" data-side={targetKey[0]}><BattleCastle destruction={best?.destruction_pct} size={47} /></div>
             <h2>{target.title}</h2>
             <span className={`battle-difficulty badge-${target.difficulty}`}>{target.difficulty}</span>
             {preparing ? side ? <PreparationPanel key={targetKey} war={war} target={target} clanId={war[`clan_${side}_id`]} user={user}

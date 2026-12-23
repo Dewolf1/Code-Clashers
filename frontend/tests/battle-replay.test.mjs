@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { battleActivity, replayFrame } from "../src/lib/battle.js";
+import { attackDebrief, battleActivity, replayFrame } from "../src/lib/battle.js";
 
 const a = { assigned_to_clan: "a", slot_position: 2, title: "Ember keep" };
 const b = { assigned_to_clan: "b", slot_position: 2, title: "Azure keep" };
@@ -39,4 +39,19 @@ test("seeking reconstructs the highest attack on each base using dated actions o
   const earlier = replayFrame(war, events, 2);
   assert.deepEqual(earlier.score.a, { stars: 2, destruction: 20 });
   assert.equal(earlier.frame.attacks.length, 1);
+});
+
+test("the debrief credits the lead at that attack even after the opponent overtakes it", () => {
+  const match = {
+    ...war, clan_a_name: "Ember", clan_b_name: "River",
+    attacks: [
+      war.attacks[0],
+      { ...war.attacks[1], stars_earned: 3, destruction_pct: 100 },
+      war.attacks[3],
+    ],
+  };
+  assert.equal(attackDebrief(match, "one").tookLead, "Ember");
+  assert.equal(attackDebrief(match, "two").tookLead, "River");
+  assert.equal(attackDebrief(match, "four").tookLead, null);
+  assert.equal(attackDebrief(match, "missing"), null);
 });

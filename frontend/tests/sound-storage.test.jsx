@@ -45,3 +45,16 @@ it("persists mute changes and restores them on initialization", async () => {
   expect(restored.toggleMute()).toBe(false);
   expect(localStorage.getItem(key)).toBe("false");
 });
+
+it("keeps live battle cues silent while muted or when the browser blocks audio", async () => {
+  const { sounds } = await import("@/lib/sounds");
+  const init = vi.spyOn(sounds, "initContext").mockImplementation(() => {
+    throw new Error("Blocked");
+  });
+  sounds.toggleMute();
+  sounds.playBattleCue("lead");
+  expect(init).not.toHaveBeenCalled();
+  sounds.toggleMute();
+  expect(() => sounds.playBattleCue("tick")).not.toThrow();
+  expect(init).toHaveBeenCalledOnce();
+});
