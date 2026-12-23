@@ -8,10 +8,41 @@ import BattleReport from "@/components/BattleReport";
 import BattleTimer from "@/components/BattleTimer";
 import ChallengeBrief from "@/components/ChallengeBrief";
 import PracticeWorkspace from "@/components/PracticeWorkspace";
-import { attacksLeft, baseKey, battleMapUrl, battleSide, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { activeAttackers, attacksLeft, baseKey, battleMapUrl, battleSide, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 import { api } from "@/lib/api";
 
+function useAttackPresence(warId, slot, uid, used, enabled) {
+  useEffect(() => {
+    if (!enabled) return;
+    const session = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const send = (action) => api.attackPresence(warId, { session, action, target_slot: slot, attempts_used: used });
+    let stopped = false;
+    let timer;
+    async function pulse(action) {
+      try {
+        await send(action);
+        action = "renew";
+      } catch (error) {
+        if (error.status === 410) action = "start";
+        if (error.status === 403 || error.status === 409) return;
+      }
+      if (stopped) {
+        void send("leave").catch(() => {});
+      } else {
+        timer = setTimeout(() => pulse(action), 15000);
+      }
+    }
+    void pulse("start");
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      void send("leave").catch(() => {});
+    };
+  }, [warId, slot, uid, used, enabled]);
+}
+
 function WarProblemView({ problemId, warId, targetKey }) {
+  const [snapshotTime, setSnapshotTime] = useState(Date.now);
   const [war, setWar] = useState(null);
   const [player, setPlayer] = useState(null);
   const [battleError, setBattleError] = useState("");
@@ -37,6 +68,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
       try {
         const [state, profile] = await Promise.all([api.getWar(warId), api.getMe()]);
         if (active) {
+          setSnapshotTime(Date.now());
           setWar(state);
           setPlayer(profile);
           setBattleError("");
@@ -58,8 +90,14 @@ function WarProblemView({ problemId, warId, targetKey }) {
   const canAttack = Boolean(war && side && target && target.assigned_to_clan !== war[`clan_${side}_id`] &&
     remaining > 0 && war.status === "battle" && !battleError && problem && !report);
 
+  const used = (war?.attacks_per_member ?? 2) - remaining;
+  useAttackPresence(warId, target?.slot_position, player?.uid, used, canAttack && !submissionResult);
+  const teammates = activeAttackers(war, target, snapshotTime).filter((entry) => entry.attacker_uid !== player?.uid);
+  const warning = teammates.length ? `Already attacking this base · ${teammates.map((entry) => entry.attacker_name).join(", ")}` : "";
+
   async function handleSubmit({ code, language, telemetry }) {
     if (inFlight.current || !canAttack) return;
+    if (warning && !window.confirm(`${warning}. Spend an attack anyway?`)) return;
     inFlight.current = true;
     setIsSubmitting(true);
     setSubmitError("");
@@ -85,6 +123,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
   const draftKey = player && target ? `coc:draft:${player.uid}:${warId}:${targetKey}:${problemId}` : null;
   return <div className="space-y-5">
     {(battleError || submitError || detailError) && <p className="battle-notice" role="alert">{submitError || battleError || detailError}</p>}
+    {warning && canAttack && <p className="battle-notice" role="alert">{warning}</p>}
     <header className="battle-workspace__header">
       <div><Link href={battleMapUrl(warId, targetKey)} className="battle-text-link">← Battlefield</Link><h1>Attack Workspace</h1></div>
       <div className="battle-workspace__context">
@@ -103,7 +142,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
       </div>
       <div className="min-w-0 lg:col-span-7">
         {(player || battleError) && <CodeEditor key={draftKey || "war-editor"} problem={problem} warId={warId}
-          onSubmit={handleSubmit} isSubmitting={isSubmitting} submissionResult={submissionResult}
+          onDraftChange={() => setSubmissionResult(null)} onSubmit={handleSubmit} isSubmitting={isSubmitting} submissionResult={submissionResult}
           attackDisabled={!canAttack} draftKey={draftKey} />}
       </div>
     </div> : !detailError && <p className="surface-panel p-6 battle-muted" role="status">Loading challenge…</p>}

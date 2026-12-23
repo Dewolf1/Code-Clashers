@@ -188,3 +188,10 @@
   text-align: left;
 }
 .battle-score-preview p { font-size: .82rem; color: var(--color-ink-2); }
+
+.battle-attacker { color: #ffb696; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.battle-node[data-attacked="true"] .battle-node__crest { outline: 2px solid #fa8759; }
+@media (prefers-reduced-motion: no-preference) {
+  .battle-node[data-attacked="true"] .battle-node__crest { animation: siege-pulse 1.6s ease-in-out infinite alternate; }
+  @keyframes siege-pulse { to { box-shadow: 0 0 18px #fa8759aa; } }
+}

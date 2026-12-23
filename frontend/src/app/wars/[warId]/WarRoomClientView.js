@@ -7,7 +7,7 @@ import { Castle, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from
 import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
-import { attacksLeft, battleActivity, baseKey, battleSide, bestAttack } from "@/lib/battle";
+import { activeAttackers, attacksLeft, battleActivity, baseKey, battleSide, bestAttack } from "@/lib/battle";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
@@ -56,6 +56,7 @@ export default function WarRoomClientView({ warId }) {
   const params = useSearchParams();
   const reportId = params.get("report");
   const { refreshUser } = useUser();
+  const [now, setNow] = useState(Date.now);
   const [war, setWar] = useState(null);
   const [user, setUser] = useState(null);
   const [error, setError] = useState("");
@@ -109,6 +110,7 @@ export default function WarRoomClientView({ warId }) {
           lastSeen = { events, war: nextWar };
         }
         previousEvents = events;
+        setNow(Date.now());
         setWar(nextWar);
         if (nextWar.status === "preparation") setSawPreparation(true);
         setError("");
@@ -147,6 +149,12 @@ export default function WarRoomClientView({ warId }) {
   const preparing = war?.status === "preparation";
   const battling = war?.status === "battle";
   const ended = war?.status === "ended";
+  const tracking = battling && war.active_attacks?.length > 0;
+  useEffect(() => {
+    if (!tracking) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [tracking]);
   const hasRating = Boolean(ended && war.contributions?.some((row) => row.uid === user?.uid && row.rating));
   const deadline = preparing ? war.preparation_end : battling ? war.battle_end : null;
 
@@ -171,7 +179,7 @@ export default function WarRoomClientView({ warId }) {
     stream.onmessage = ({ data }) => {
       try {
         const { type } = JSON.parse(data);
-        if (["attack_result", "spell_cast", "phase_changed", "demo_reset"].includes(type)) queueRefresh();
+        if (["attack_presence", "attack_result", "spell_cast", "phase_changed", "demo_reset"].includes(type)) queueRefresh();
       } catch {
         // The next snapshot also recovers from malformed event frames.
       }
@@ -240,6 +248,12 @@ export default function WarRoomClientView({ warId }) {
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
   const canAttack = user && enemyTarget && remaining > 0 && war.status === "battle" && !error;
   const showMobileAttackBar = Boolean(battling && side && user && target);
+  const teammates = activeAttackers(war, target, now).filter((entry) => entry.attacker_uid !== user?.uid);
+  const warning = canAttack && teammates.length
+    ? `Already attacking · ${teammates.map((entry) => entry.attacker_name).join(", ")}` : "";
+  function checkTarget(event) {
+    if (warning && !window.confirm(`${warning}. Prepare an attack anyway?`)) event.preventDefault();
+  }
   const attackUrl = target && `/problems/${encodeURIComponent(target.problem_id)}?${new URLSearchParams({ warId, target: targetKey })}`;
 
   async function resetTraining() {
@@ -349,7 +363,7 @@ export default function WarRoomClientView({ warId }) {
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
+            {["a", "b"].map((team) => <BattleTerritory now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
@@ -371,7 +385,8 @@ export default function WarRoomClientView({ warId }) {
             </div>
             {enemyTarget && target.tag && <p className="prep-feedback">Assigned to {target.tag}</p>}
             {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
-            {canAttack ? <Link href={attackUrl} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
+            {warning && <p className="battle-notice" role="status">{warning}</p>}
+            {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
               : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
             {battling && <ScorePreview key={`preview-${targetKey}`} war={war} target={target} best={best} />}
             {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
@@ -396,9 +411,10 @@ export default function WarRoomClientView({ warId }) {
       {showMobileAttackBar && <section className="battle-mobile-attack" aria-label="Battle Day attack controls">
         <div className="battle-mobile-attack__target">
           <strong title={target.title}>Base {target.slot_position} · {target.title}</strong>
+          {warning && <span>{warning}</span>}
           <span>{remaining} {remaining === 1 ? "attack" : "attacks"} left</span>
         </div>
-        {canAttack ? <Link href={attackUrl} className="btn-primary">
+        {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary">
           <Swords size={16} aria-hidden="true" /> Prepare attack
         </Link> : <button className="btn-primary" type="button" disabled>Prepare attack</button>}
       </section>}

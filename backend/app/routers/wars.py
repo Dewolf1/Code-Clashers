@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.config import settings
 from app.models.schemas import (
+    AttackPresenceRequest,
     CastSpellRequest,
     ClanResponse,
     DefenseTrap,
@@ -594,6 +595,7 @@ def _read_war(war_id: str, uid: str | None = None):
                     updated_data["clan_ratings"][clan] = rating
             for row in rows:
                 row["rating"] = _archived_rating(db, "users", row["uid"], war_id)
+    updated_data["active_attacks"] = _live_attacks(updated_data)
     view = WarResponse(**{**updated_data, "trap_capacity": TRAP_CAPACITY,
                           "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
     clan_id, _, members = _war_membership(updated_data, uid, db)
@@ -677,6 +679,7 @@ async def reset_demo_war(war_id: str):
     war_data["problems"] = problems
     war_data["attacks"] = sample_attacks
     war_data["spells"] = []
+    war_data["active_attacks"] = []
     war_data["elo_settled"] = False
     war_data["contributions"] = []
 
@@ -728,6 +731,50 @@ def _tactical_base(war, clan, slot, enemy=False):
     if base is None:
         raise HTTPException(404, "Base not found in that territory")
     return base
+
+
+def _live_attacks(war):
+    if war["status"] != WarStatus.BATTLE:
+        return []
+    now = time.time()
+    return [entry for entry in war.get("active_attacks", []) if entry["expires_at"] > now]
+
+
+@router.put("/{war_id}/attack-presence")
+async def attack_presence(war_id: str, payload: AttackPresenceRequest, current_user: dict = Depends(get_current_user)):
+    uid = current_user["uid"]
+
+    def update(war, clan, _role, _members, db):
+        active = _live_attacks(war)
+        current = next((entry for entry in active if entry["attacker_uid"] == uid), None)
+        if payload.action == "renew" and not current:
+            raise HTTPException(410, "Attack indicator expired")
+        if payload.action != "start" and (not current or current["session"] != payload.session):
+            return False
+        war["active_attacks"] = [entry for entry in active if entry != current]
+        if payload.action == "leave":
+            return True
+        used = sum(item["attacker_uid"] == uid for item in war.get("attacks", []))
+        if war["status"] != WarStatus.BATTLE or used != payload.attempts_used or used >= settings.MAX_ATTACKS_PER_MEMBER:
+            raise HTTPException(409, "Attack availability changed")
+        _tactical_base(war, clan, payload.target_slot, enemy=True)
+        now = time.time()
+        if payload.action == "renew":
+            current["expires_at"] = now + 45
+            war["active_attacks"].append(current)
+            return False
+        profile = db.collection("users").document(uid).get().to_dict() or {}
+        war["active_attacks"].append({
+            "session": payload.session, "attacker_uid": uid, "attacker_clan_id": clan,
+            "attacker_name": profile.get("username") or uid, "target_position": payload.target_slot,
+            "started_at": now, "expires_at": now + 45,
+        })
+        return True
+
+    changed = _update_war_tactics(war_id, uid, update)
+    if changed:
+        await publish_war_event(war_id, {"type": "attack_presence"})
+    return {"changed": changed}
 
 
 def _require_preparation(war):

@@ -385,3 +385,30 @@ it("projects only newly earned stars and keeps the live scoreboard unchanged", a
   live.getByText("11");
   live.getByText("12");
 });
+
+it("times active attacks by territory and warns on both attack controls until expiry", async () => {
+  const now = Date.now() / 1000;
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", attacks: [], spells: [],
+    problems: [
+      { assigned_to_clan: "ember", slot_position: 1, title: "Gate", defense_traps: [] },
+      { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [] },
+    ],
+    active_attacks: [{ attacker_clan_id: "ember", attacker_name: "Ash", attacker_uid: "ash",
+      target_position: 1, started_at: now - 65, expires_at: now + 2 }],
+  };
+  vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "mate", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(<WarRoom warId="winter" />);
+  await screen.findByRole("button", { name: /Keep.*Under attack · Ash · 1:05/ });
+  expect(screen.queryByRole("button", { name: /Gate.*Under attack/ })).toBeNull();
+  for (const link of screen.getAllByRole("link", { name: "Prepare attack" })) {
+    expect(fireEvent.click(link)).toBe(false);
+  }
+  expect(confirm).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(screen.queryByText(/Under attack · Ash/)).toBeNull(), { timeout: 3500 });
+  expect(screen.queryAllByText(/Already attacking/)).toHaveLength(0);
+});

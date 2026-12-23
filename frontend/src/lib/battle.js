@@ -11,6 +11,13 @@ export function baseKey(base, war) {
   return `${base.assigned_to_clan === war.clan_a_id ? "a" : "b"}-${base.slot_position}`;
 }
 
+export function activeAttackers(war, base, now) {
+  if (war?.status !== "battle" || !base) return [];
+  const clan = opposingClan(war, base.assigned_to_clan);
+  return (war.active_attacks || []).filter((entry) => entry.attacker_clan_id === clan &&
+    entry.target_position === base.slot_position && entry.expires_at * 1000 > now);
+}
+
 export function bestAttack(base, war) {
   const attackingClan = opposingClan(war, base.assigned_to_clan);
   return (war.attacks || [])

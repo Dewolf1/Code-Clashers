@@ -192,6 +192,8 @@ class TestApiRouters(unittest.TestCase):
             "war_id": "demo_war",
             "target_slot": 5,
         }
+        presence = {"session": "workspace", "action": "start", "target_slot": 5, "attempts_used": 0}
+        self.client.put("/api/wars/demo_war/attack-presence", json=presence).raise_for_status()
         res = self.client.post("/api/submissions", json=payload)
         self.assertEqual(res.status_code, 201)
         data = res.json()
@@ -202,6 +204,8 @@ class TestApiRouters(unittest.TestCase):
         self.assertIn("integrity", data)
         self.assertEqual(data["war_stars_added"], 3)
         room = self.client.get("/api/wars/demo_war").json()
+        self.assertEqual(room["active_attacks"], [])
+        self.assertEqual(self.client.put("/api/wars/demo_war/attack-presence", json=presence).status_code, 409)
         attack = next(item for item in room["attacks"] if item["submission_id"] == data["submission_id"])
         self.assertEqual(attack["target_position"], 5)
 

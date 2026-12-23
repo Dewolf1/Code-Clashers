@@ -199,7 +199,24 @@ class WarReadinessRequest(BaseModel):
     ready: bool
 
 
+class AttackPresenceRequest(BaseModel):
+    session: str = Field(min_length=1, max_length=64)
+    action: Literal["start", "renew", "leave"]
+    target_slot: int
+    attempts_used: int
+
+
+class ActiveAttack(BaseModel):
+    attacker_uid: str
+    attacker_name: str
+    attacker_clan_id: str
+    target_position: int
+    started_at: float
+    expires_at: float
+
+
 class WarResponse(BaseModel):
+    active_attacks: list[ActiveAttack] = Field(default_factory=list)
     ready_warriors: list[str] = Field(default_factory=list)
     tournament_id: str | None = None
     war_id: str
