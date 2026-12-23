@@ -6,9 +6,13 @@ import { MessageSquare, Send } from "lucide-react";
 
 const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/^http/, "ws");
 
-export default function WarChatHUD({ warId, uid, inline = false }) {
+export default function WarChatHUD({ warId, uid, inline = false, bases = [], selected, onInspect }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
+  const [attachment, setAttachment] = useState(null);
+  const target = bases.find((base) => base.key === (attachment ?? selected));
+  const prefix = attachment && target ? `[base:${target.key}] ` : "";
+  const draft = (prefix + input.trim()).trim();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("Connecting");
   const socket = useRef(null);
@@ -73,10 +77,24 @@ export default function WarChatHUD({ warId, uid, inline = false }) {
     if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [messages, visible]);
 
+  function messageBody(message) {
+    const match = message.type === "chat" && /^\[base:([ab]-\d+)\](?: |$)/.exec(message.text);
+    const base = match && bases.find((item) => item.key === match[1]);
+    if (!base) return <p>{message.text}</p>;
+    return <>
+      <button type="button" className="prep-chat-target" onClick={() => {
+        setOpen(false);
+        onInspect(base.key);
+      }}>{base.label} →</button>
+      <p>{message.text.slice(match[0].length)}</p>
+    </>;
+  }
+
   function send(event) {
     event.preventDefault();
-    if (!input.trim() || status !== "Online" || socket.current?.readyState !== WebSocket.OPEN) return;
-    socket.current.send(JSON.stringify({ text: input.trim() }));
+    if (!draft || draft.length > 200 || status !== "Online" || socket.current?.readyState !== WebSocket.OPEN) return;
+    socket.current.send(JSON.stringify({ text: draft }));
+    setAttachment(null);
     setInput("");
   }
 
@@ -94,12 +112,17 @@ export default function WarChatHUD({ warId, uid, inline = false }) {
         <div className="prep-transcript" ref={transcript} role="log" aria-label="Clan messages">
           {messages.length === 0 && <p className="battle-muted">Share your attack plans with your clan.</p>}
           {messages.map((message, index) => <div className="prep-message" key={message.id || index} data-own={message.uid === uid}>
-            <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? "⚡ War report" : message.sender}</strong><p>{message.text}</p>
+            <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? "⚡ War report" : message.sender}</strong>{messageBody(message)}
           </div>)}
         </div>
         <form className="prep-chat__form" onSubmit={send}>
-          <input aria-label="Clan message" placeholder="Message your clan" value={input} maxLength={200} disabled={status !== "Online"} onChange={(event) => setInput(event.target.value)} />
-          <button className="btn-primary" aria-label="Send message" disabled={!input.trim() || status !== "Online"}><Send size={16} aria-hidden="true" /></button>
+          {target && <button type="button" className="prep-chat-target" aria-pressed={Boolean(attachment)}
+            onClick={() => setAttachment(attachment ? null : target.key)}>
+            {attachment ? "Remove target" : "Attach target"} · {target.label}
+          </button>}
+          {draft.length > 200 && <small role="alert">Shorten your note by {draft.length - 200} characters.</small>}
+          <input aria-label="Clan message" placeholder={attachment ? "Add an optional note" : "Message your clan"} value={input} maxLength={200} disabled={status !== "Online"} onChange={(event) => setInput(event.target.value)} />
+          <button className="btn-primary" aria-label="Send message" disabled={!draft || draft.length > 200 || status !== "Online"}><Send size={16} aria-hidden="true" /></button>
         </form>
       </section>}
     </div>

@@ -210,3 +210,37 @@ it("shows the current challenge input hint instead of Two Sum in custom sandbox"
   await userEvent.clear(inputBox);
   expect(inputBox.getAttribute("placeholder")).not.toContain("2,7,11,15");
 });
+
+it("shares the attached territory and slot even after selection changes", async () => {
+  let socket;
+  vi.stubGlobal("WebSocket", class {
+    static OPEN = 1;
+    readyState = 1;
+    send = vi.fn();
+    close = vi.fn();
+    constructor() { socket = this; }
+  });
+  const props = {
+    warId: "winter", uid: "ash", onInspect: vi.fn(),
+    bases: [{ key: "a-1", label: "Ember · Base 1" }, { key: "b-1", label: "River · Base 1" }],
+  };
+  const { rerender } = render(<WarChatHUD {...props} selected="b-1" />);
+  await userEvent.click(screen.getByText("Clan Comms"));
+  const receive = (frame) => act(() => socket.onmessage({ data: JSON.stringify(frame) }));
+  receive({ type: "connected" });
+  await userEvent.click(screen.getByText(/Attach target · River/));
+  rerender(<WarChatHUD {...props} selected="a-1" />);
+  await userEvent.type(screen.getByLabelText("Clan message"), "Use freeze");
+  await userEvent.click(screen.getByLabelText("Send message"));
+  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ text: "[base:b-1] Use freeze" }));
+  await userEvent.click(screen.getByText(/Attach target · Ember/));
+  await userEvent.click(screen.getByLabelText("Send message"));
+  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ text: "[base:a-1]" }));
+  receive({ type: "chat", sender: "Ally", text: "[base:a-99] Missing" });
+  screen.getByText("[base:a-99] Missing");
+  receive({ type: "chat", sender: "Ally", text: "[base:b-1] Use freeze" });
+  screen.getByText("Use freeze");
+  await userEvent.click(screen.getByText("River · Base 1 →"));
+  expect(props.onInspect).toHaveBeenCalledWith("b-1");
+  expect(screen.queryByRole("log")).toBeNull();
+});

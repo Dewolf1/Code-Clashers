@@ -111,3 +111,14 @@
 .prep-plan__targets li { padding: 8px 0; border-bottom: 1px solid var(--color-ink-2); }
 .prep-plan__targets button { text-align: left; }
 .prep-plan__targets strong { color: #91dbb5; }
+.prep-chat-target {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: #edc088;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.prep-chat-target:hover { text-decoration: underline; }
+.prep-chat__form :is(.prep-chat-target, small) { grid-column: 1 / -1; }
+.prep-chat-target[aria-pressed="true"] { background: #352920; border-radius: 6px; }
