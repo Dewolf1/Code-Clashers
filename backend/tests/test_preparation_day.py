@@ -138,6 +138,19 @@ class TestPreparationDay(unittest.TestCase):
         self.assertEqual(self.call("mate").json()["status"], "battle")
         self.assertEqual(self.base("mate", "b")["assigned_warrior_uid"], mate)
 
+    def test_command_totals_count_each_member_and_include_failed_attacks(self):
+        a, b = self.war["clan_a_id"], self.war["clan_b_id"]
+        attacks = [{
+            "attacker_uid": self.warriors[name], "attacker_clan_id": clan,
+            "target_position": 1, "problem_id": "prob_two_sum", "stars_earned": 0,
+        } for name, clan in (("alpha", a), ("alpha", a), ("beta", b))]
+        self.war_ref.update({
+            "preparation_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
+            "attacks": attacks,
+        })
+        for viewer in ("alpha", "beta"):
+            self.assertEqual(self.call(viewer).json()["unused_attacks"], {a: 2, b: 1})
+
     def test_battle_orders_notify_only_the_attacking_clan(self):
         def order(name="alpha", **changes):
             return self.call(name, "POST", "/tag-target", json={"slot_position": 1, **changes})

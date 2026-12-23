@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
 import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets } from "@/lib/battle";
+import CommandDashboard from "@/components/CommandDashboard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
@@ -401,6 +402,8 @@ export default function WarRoomClientView({ warId }) {
           {war.status === "preparation" && war.preparation_end && <BattleTimer targetTime={war.preparation_end} label="Battle begins in" />}
         </div>
       </section>}
+      {battling && side && user && <CommandDashboard war={war} side={side} user={user}
+        roster={roster} onInspect={inspectBase} />}
       {battling && impact?.leader && <div key={impact.id} role="status" className="battle-lead" data-side={impact.leader}>
         <Crown size={28} aria-hidden="true" />
         <div>

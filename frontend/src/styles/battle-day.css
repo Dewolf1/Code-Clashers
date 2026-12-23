@@ -325,3 +325,45 @@
     outline-offset: -2px;
   }
 }
+
+.war-command {
+  display: grid;
+  grid-template-columns: minmax(0, 2.5fr) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  background: linear-gradient(105deg, #25201b, #161b23 65%);
+  border: 1px solid var(--battle-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.war-command__goal { padding: 12px 16px; }
+.war-command__goal p, .war-command__open p { font-size: .85rem; color: var(--color-ink-2); margin-top: 4px; }
+.war-command__clan {
+  display: grid;
+  padding: 8px 14px;
+  border-left: 1px solid var(--battle-line);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.war-command__clan span { color: var(--color-ink-2); }
+.war-command__clan b { font: 800 1.12rem var(--font-display); color: var(--territory); }
+.war-command__open { grid-column: 1 / -1; border-top: 1px solid var(--battle-line); padding: 0 16px; }
+.war-command__open summary { cursor: pointer; color: #edc088; padding: 9px 0; font-size: .84rem; }
+.war-command__open div { display: flex; flex-wrap: wrap; gap: 6px; }
+.war-command__open[open] { padding-bottom: 12px; }
+.war-command__open button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #141820;
+  border: 1px solid #54473b;
+  border-radius: 6px;
+  font-size: .8rem;
+  padding: 9px;
+  overflow-wrap: anywhere;
+}
+.war-command__open button:is(:hover, :focus-visible) { border-color: #edc088; }
+@media (max-width: 720px) {
+  .war-command { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .war-command__goal { grid-column: 1 / -1; border-bottom: 1px solid var(--battle-line); }
+  .war-command__clan:first-of-type { border: 0; }
+}

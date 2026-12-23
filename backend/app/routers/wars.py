@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 import json
@@ -599,6 +600,18 @@ def _read_war(war_id: str, uid: str | None = None):
     view = WarResponse(**{**updated_data, "trap_capacity": TRAP_CAPACITY,
                           "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
     clan_id, _, members = _war_membership(updated_data, uid, db)
+    if view.status == WarStatus.BATTLE and war_id != "demo_war":
+        # A clan can have more members than the number of bases in its bracket.
+        spent = Counter(attack.attacker_uid for attack in view.attacks)
+        for team in (view.clan_a_id, view.clan_b_id):
+            if team == clan_id:
+                roster = members
+            else:
+                profile = db.collection("clans").document(team).get().to_dict()
+                if not profile:
+                    continue
+                roster = profile.get("member_uids", [])
+            view.unused_attacks[team] = sum(max(0, view.attacks_per_member - spent[member]) for member in set(roster))
     ready = updated_data.get("preparation_ready", {})
     view.ready_warriors = [member for member in members if member in ready.get(clan_id, [])]
     for base in view.problems:
