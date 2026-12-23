@@ -220,6 +220,7 @@ class ActiveAttack(BaseModel):
 
 
 class WarResponse(BaseModel):
+    unused_attacks: dict[str, int] = Field(default_factory=dict)
     active_attacks: list[ActiveAttack] = Field(default_factory=list)
     ready_warriors: list[str] = Field(default_factory=list)
     tournament_id: str | None = None
