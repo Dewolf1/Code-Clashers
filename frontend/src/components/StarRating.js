@@ -8,7 +8,7 @@ import React from "react";
  * Star 1 = Radiant Ember, Star 2 = Solar Flare, Star 3 = Pure Champion Gold.
  * Supports optional slam animation with staggered delays for celebratory reveals.
  */
-export default function StarRating({ stars = 0, size = 20, animate = false, className = "" }) {
+export default function StarRating({ stars = 0, size = 20, animate = false, animateFrom = 0, className = "" }) {
   const starColors = [
     "var(--color-star-1)",
     "var(--color-star-2)",
@@ -31,8 +31,9 @@ export default function StarRating({ stars = 0, size = 20, animate = false, clas
         const isFilled = idx < stars;
         const fillColor = isFilled ? starColors[idx] : "transparent";
         const strokeColor = isFilled ? starColors[idx] : "var(--color-rule-2)";
-        const animClass = animate && isFilled ? "animate-star-slam" : "transition-all duration-200";
-        const animDelay = animate && isFilled ? `${idx * 160}ms` : undefined;
+        const reveal = animate && isFilled && idx >= animateFrom;
+        const animClass = reveal ? "animate-star-slam" : "transition-all duration-200";
+        const animDelay = reveal ? `${(idx - animateFrom) * 160}ms` : undefined;
         const filterGlow = isFilled ? glowShadows[idx] : "none";
 
         return (

@@ -1,44 +1,42 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { sounds } from "@/lib/sounds";
 
-const RESET_TIME_LEFT = { hours: 0, minutes: 0, seconds: 0, isExpired: true, isCritical: false };
+const RESET_TIME_LEFT = { totalSeconds: 0, hours: 0, minutes: 0, seconds: 0, isExpired: true, isCritical: false };
 
 /**
  * BattleTimer Component
  * Esports digital HUD countdown clock styled with Saira Condensed 800.
  * Includes tactical bevel bezel, dynamic urgency aura, and critical hazard alert.
  */
-export default function BattleTimer({ targetTime, label = "Time Remaining", warningSeconds = 300 }) {
+export default function BattleTimer({ targetTime, label = "Time Remaining", warningSeconds = 300, battleDay = false }) {
   const [timeLeft, setTimeLeft] = useState(RESET_TIME_LEFT);
 
   useEffect(() => {
-    if (targetTime == null || targetTime === "") {
-      setTimeLeft(RESET_TIME_LEFT);
-      return;
-    }
-
     const target = new Date(targetTime).getTime();
-    if (!Number.isFinite(target)) {
-      setTimeLeft(RESET_TIME_LEFT);
-      return;
-    }
+    let previousSeconds;
 
     function calculate() {
       const diff = target - Date.now();
 
-      if (diff <= 0) {
+      if (!Number.isFinite(diff) || diff <= 0) {
         setTimeLeft(RESET_TIME_LEFT);
         return true;
       }
 
       const totalSeconds = Math.ceil(diff / 1000);
+      if (battleDay && totalSeconds < previousSeconds) {
+        if (previousSeconds > 60 && totalSeconds <= 60) sounds.playBattleCue("minute");
+        else if (totalSeconds === 10 || totalSeconds <= 5) sounds.playBattleCue("tick");
+      }
+      previousSeconds = totalSeconds;
       const hours = Math.floor(totalSeconds / 3600);
       const minutes = Math.floor((totalSeconds % 3600) / 60);
       const seconds = totalSeconds % 60;
       const isCritical = diff <= warningSeconds * 1000;
 
-      setTimeLeft({ hours, minutes, seconds, isExpired: false, isCritical });
+      setTimeLeft({ totalSeconds, hours, minutes, seconds, isExpired: false, isCritical });
       return false;
     }
 
@@ -52,12 +50,14 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [targetTime, warningSeconds]);
+  }, [targetTime, warningSeconds, battleDay]);
 
+  const finalMinute = battleDay && !timeLeft.isExpired && timeLeft.totalSeconds <= 60;
   const pad = (n) => String(n).padStart(2, "0");
 
   return (
-    <div className={`battle-timer flex flex-col items-center px-4 py-2 rounded-lg transition-all ${
+    <div data-countdown={finalMinute ? (timeLeft.totalSeconds <= 10 ? "seconds" : "minute") : undefined}
+      className={`battle-timer flex flex-col items-center px-4 py-2 rounded-lg transition-all ${
       timeLeft.isCritical
         ? "bg-[var(--color-bad-soft)] border border-[var(--color-bad)] animate-hud-danger"
         : "bg-[var(--color-paper-2)]/80 border border-[var(--color-rule-2)]"
@@ -71,7 +71,7 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
             : "bg-[var(--color-accent)] animate-pulse"
         }`} />
         <span className="text-[10px] uppercase font-mono tracking-widest text-[var(--color-muted)] font-bold">
-          {label}
+          {finalMinute ? "Final minute" : label}
         </span>
       </div>
       <div
@@ -87,6 +87,9 @@ export default function BattleTimer({ targetTime, label = "Time Remaining", warn
           ? "00:00:00"
           : `${pad(timeLeft.hours)}:${pad(timeLeft.minutes)}:${pad(timeLeft.seconds)}`}
       </div>
+      {finalMinute && <span aria-hidden="true" className="battle-timer__fuse">
+        <span style={{ width: `${timeLeft.totalSeconds / 60 * 100}%` }} />
+      </span>}
     </div>
   );
 }

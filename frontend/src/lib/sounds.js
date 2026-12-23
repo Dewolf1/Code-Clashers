@@ -46,6 +46,21 @@ class SoundEngine {
     return this.isMuted;
   }
 
+  // Live cues should never queue up while the tab is hidden or audio is locked.
+  playBattleCue(cue, stars = 1) {
+    if (this.isMuted || document.hidden) return;
+    try {
+      this.initContext();
+      if (this.ctx?.state !== "running") return;
+      if (cue === "lead") this.playFanfare();
+      else if (cue === "stars") this.playStar(stars);
+      else if (cue === "minute") this.playAttack();
+      else if (cue === "tick") this.playClick();
+    } catch {
+      // Browsers can deny audio context creation.
+    }
+  }
+
   // ── Tactile Button Click ──
   playClick() {
     if (this.isMuted) return;

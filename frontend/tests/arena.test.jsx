@@ -266,3 +266,26 @@ it("alerts affected warriors with chat closed and opens the ordered base", async
   expect(inspect).toHaveBeenCalledWith("b-1");
   expect(screen.queryByText("Base 1 · Priority")).toBeNull();
 });
+
+it("reserves the final minute and sound cues for Battle Day and stops at expiry", async () => {
+  vi.useFakeTimers();
+  const { sounds } = await import("@/lib/sounds");
+  const cue = vi.spyOn(sounds, "playBattleCue").mockImplementation(() => {});
+  const end = Date.now() + 61000;
+  const { container, rerender } = render(<BattleTimer battleDay targetTime={end} />);
+  expect(screen.queryByText("Final minute")).toBeNull();
+  act(() => vi.advanceTimersByTime(1000));
+  screen.getByText("Final minute");
+  expect(cue).toHaveBeenCalledWith("minute");
+  expect(container.firstChild.dataset.countdown).toBe("minute");
+  act(() => vi.advanceTimersByTime(50000));
+  expect(container.firstChild.dataset.countdown).toBe("seconds");
+  expect(cue).toHaveBeenLastCalledWith("tick");
+  act(() => vi.advanceTimersByTime(10000));
+  expect(cue).toHaveBeenCalledTimes(7);
+  expect(container.querySelector(".battle-timer__fuse")).toBeNull();
+  screen.getByText("00:00:00");
+  rerender(<BattleTimer targetTime={Date.now() + 61000} />);
+  act(() => vi.advanceTimersByTime(61000));
+  expect(cue).toHaveBeenCalledTimes(7);
+});

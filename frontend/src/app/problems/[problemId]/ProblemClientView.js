@@ -135,7 +135,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
           {war?.status === "battle" && target?.tag && <p>Assigned to {target.tag}</p>}
           {modifiers.length > 0 && <p>Active spells · {modifiers.map((spell) => WAR_SPELLS[spell.spell_type]?.name).filter(Boolean).join(" · ")}</p>}
         </div>
-        {war?.status === "battle" && war.battle_end && <BattleTimer targetTime={war.battle_end} label="Battle ends in" />}
+        {war?.status === "battle" && war.battle_end && <BattleTimer battleDay targetTime={war.battle_end} label="Battle ends in" />}
       </div>
     </header>
     {problem ? <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

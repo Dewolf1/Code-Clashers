@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import WarRoom from "@/app/wars/[warId]/WarRoomClientView";
+import { sounds } from "@/lib/sounds";
 import { api } from "@/lib/api";
 import { battleMapUrl } from "@/lib/battle";
 
@@ -437,4 +438,50 @@ it("lets a leader issue an order and reassign only enemy bases during battle", a
   await screen.findByRole("button", { name: /Keep.*Hold.*Assigned to Mate/ });
   fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
   expect(screen.queryByRole("form", { name: "Battle orders" })).toBeNull();
+});
+
+it("celebrates fresh leads, animates only new stars, and keeps damage after weaker hits", async () => {
+  const opening = { submission_id: "one", attacker_uid: "ash", attacker_clan_id: "ember",
+    target_position: 1, stars_earned: 1, destruction_pct: 40 };
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", clan_a_stars: 1, clan_b_stars: 1,
+    clan_a_destruction: 8, clan_b_destruction: 12, attacks: [opening], spells: [],
+    problems: [{ assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [] }],
+  };
+  const cue = vi.spyOn(sounds, "playBattleCue").mockImplementation(() => {});
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "observer" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  render(<WarRoom warId="winter" />);
+  const keep = await screen.findByRole("button", { name: /Base 1, Keep/ });
+  expect(keep.querySelector("[data-damage]").dataset.damage).toBe("cracked");
+  expect(cue).not.toHaveBeenCalled();
+
+  async function refresh(snapshot) {
+    load.mockResolvedValue(snapshot);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" })); });
+  }
+  const improved = { ...war, clan_a_destruction: 16, attacks: [
+    opening, { ...opening, submission_id: "two", destruction_pct: 80 },
+  ] };
+  await refresh(improved);
+  screen.getByText("Ember takes the lead");
+  screen.getByText("Destruction tiebreak · 16%");
+  expect(cue).toHaveBeenCalledWith("lead");
+  expect(keep.querySelector("[data-damage]").dataset.damage).toBe("burning");
+  expect(keep.querySelector(".animate-star-slam")).toBeNull();
+  await refresh(improved);
+  expect(cue).toHaveBeenCalledTimes(1);
+
+  const cleared = { ...improved, clan_a_stars: 3, clan_a_destruction: 20, attacks: [
+    ...improved.attacks, { ...opening, submission_id: "three", stars_earned: 3, destruction_pct: 100 },
+  ] };
+  await refresh(cleared);
+  expect(screen.queryByText("Ember takes the lead")).toBeNull();
+  expect(keep.querySelectorAll(".animate-star-slam")).toHaveLength(2);
+  expect(cue).toHaveBeenLastCalledWith("stars", 2);
+  await refresh({ ...cleared, attacks: [...cleared.attacks, { ...opening, submission_id: "four" }] });
+  expect(keep.querySelector("[data-damage]").dataset.damage).toBe("ruined");
+  expect(cue).toHaveBeenCalledTimes(2);
 });
