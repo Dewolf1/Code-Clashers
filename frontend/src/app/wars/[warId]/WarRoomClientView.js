@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Crown, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
+import { ChevronRight, Crown, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
 import { sounds } from "@/lib/sounds";
 import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
-import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack } from "@/lib/battle";
+import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets } from "@/lib/battle";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
@@ -65,6 +65,31 @@ function BattleOrders({ warId, target, roster, offline, onRefresh }) {
     </button>
     {error && <p role="alert">{error}</p>}
   </form>;
+}
+
+function TargetSuggestions({ war, user, now, remaining, onInspect }) {
+  const targets = recommendTargets(war, user, now);
+  if (!targets.length) return null;
+
+  return <section className="battle-suggestions" aria-label="Recommended targets">
+    <h2 className="battle-kicker"><Crosshair size={15} aria-hidden="true" />
+      {remaining === 1 ? "Recommended final attack" : "Recommended targets"}
+    </h2>
+    <div>
+      {targets.map(({ base, available, reason }) => (
+        <button type="button" key={base.slot_position} onClick={() => onInspect(baseKey(base, war))}>
+          <span className="battle-suggestions__slot"><span className="sr-only">Base </span>{String(base.slot_position).padStart(2, "0")}</span>
+          <span>
+            <strong>{base.title}</strong>
+            <small>{[base.assigned_warrior_uid && "Your assignment", base.battle_order, base.difficulty,
+              `+${available} ★ available`].filter(Boolean).join(" · ")}</small>
+            <span>{reason}</span>
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  </section>;
 }
 
 function ScorePreview({ war, target, best }) {
@@ -437,6 +462,8 @@ export default function WarRoomClientView({ warId }) {
           {battling && mapFilter !== "all" && !hasFilterMatches && (
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
+          {battling && side && user && remaining > 0 && !error &&
+            <TargetSuggestions war={war} user={user} now={now} remaining={remaining} onInspect={inspectBase} />}
           <div className="battle-field__terrain">
             {["a", "b"].map((team) => <BattleTerritory impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>

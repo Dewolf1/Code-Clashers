@@ -177,7 +177,7 @@ it("explains when a tactical map filter matches no bases and clears on All bases
   const filters = within(await screen.findByRole("group", { name: "Tactical map filters" }));
   await filters.findByRole("button", { name: "My assigned targets" });
   const gate = screen.getByRole("button", { name: /Gate/ });
-  const keep = screen.getByRole("button", { name: /Keep/ });
+  const keep = screen.getByRole("button", { name: /Base 1, Keep/ });
   fireEvent.click(keep);
   expect(keep.getAttribute("aria-pressed")).toBe("true");
 
@@ -484,4 +484,45 @@ it("celebrates fresh leads, animates only new stars, and keeps damage after weak
   await refresh({ ...cleared, attacks: [...cleared.attacks, { ...opening, submission_id: "four" }] });
   expect(keep.querySelector("[data-damage]").dataset.damage).toBe("ruined");
   expect(cue).toHaveBeenCalledTimes(2);
+});
+
+it("recommends the stars needed to take the lead and updates without moving the selection", async () => {
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", clan_a_stars: 5, clan_b_stars: 4,
+    problems: ["Gate", "Keep", "Tower"].map((title, index) => ({
+      title, slot_position: index + 1, assigned_to_clan: "ember", defense_traps: [],
+      difficulty: ["easy", "medium", "hard"][index],
+    })),
+    attacks: [2, 1].map((stars, index) => ({
+      attacker_uid: "mate", attacker_clan_id: "river", target_position: index + 1,
+      stars_earned: stars, destruction_pct: 90, submission_id: String(index),
+    })),
+    spells: [],
+  };
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "river" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  render(<WarRoom warId="winter" />);
+  const panel = within(await screen.findByRole("region", { name: "Recommended targets" }));
+  const [first, second] = panel.getAllByRole("button");
+  within(first).getByText("Keep");
+  within(first).getByText("Earn 3 stars here to take the lead");
+  within(second).getByText("Tower");
+  within(second).getByText("Earn 2 stars here to take the lead");
+  fireEvent.click(first);
+  expect(document.activeElement.id).toBe("selected-war-base");
+  const selected = screen.getByRole("button", { name: /Base 2, Keep/ });
+  expect(selected.getAttribute("aria-pressed")).toBe("true");
+
+  const attempt = { ...war.attacks[0], attacker_uid: "ash", submission_id: "spent" };
+  load.mockResolvedValue({ ...war, attacks: [...war.attacks, attempt] });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+  await panel.findByText("Recommended final attack");
+  expect(panel.getAllByRole("button")).toHaveLength(1);
+  panel.getByText("Tower");
+  expect(selected.getAttribute("aria-pressed")).toBe("true");
+  load.mockResolvedValue({ ...war, attacks: [...war.attacks, attempt, { ...attempt, submission_id: "last" }] });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Recommended targets" })).toBeNull());
 });

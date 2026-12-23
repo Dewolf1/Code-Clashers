@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attackDebrief, battleActivity, replayFrame } from "../src/lib/battle.js";
+import { attackDebrief, battleActivity, recommendTargets, replayFrame } from "../src/lib/battle.js";
 
 const a = { assigned_to_clan: "a", slot_position: 2, title: "Ember keep" };
 const b = { assigned_to_clan: "b", slot_position: 2, title: "Azure keep" };
@@ -54,4 +54,33 @@ test("the debrief credits the lead at that attack even after the opponent overta
   assert.equal(attackDebrief(match, "two").tookLead, "River");
   assert.equal(attackDebrief(match, "four").tookLead, null);
   assert.equal(attackDebrief(match, "missing"), null);
+});
+
+test("target picks respect clan orders, teammate activity and the destruction tiebreak", () => {
+  const player = { uid: "ash", clan_id: "a" };
+  const match = {
+    ...war, status: "battle", clan_a_stars: 5, clan_b_stars: 7,
+    problems: [
+      a, { ...b, slot_position: 1, battle_order: "Hold" },
+      { ...b, slot_position: 2, assigned_warrior_uid: "mate" },
+      { ...b, slot_position: 3 }, { ...b, slot_position: 4 },
+      { ...b, slot_position: 5, assigned_warrior_uid: "ash" },
+      { ...b, slot_position: 6, battle_order: "Priority", difficulty: "hard" },
+      { ...b, slot_position: 7, difficulty: "easy" },
+    ],
+    attacks: [
+      { ...war.attacks[2], target_position: 3 },
+      { ...war.attacks[3], target_position: 5 },
+    ],
+    active_attacks: [{ attacker_uid: "mate", attacker_clan_id: "a", target_position: 4, expires_at: 10 }],
+  };
+  const picks = recommendTargets(match, player, 1000);
+  assert.deepEqual(picks.map(({ base }) => base.slot_position), [5, 6]);
+  assert.equal(picks[0].available, 2);
+  assert.match(picks[0].reason, /tie.*Destruction/);
+  const blocked = { ...match, problems: match.problems.slice(0, 5) };
+  assert.deepEqual(recommendTargets(blocked, player, 1000), []);
+  assert.equal(recommendTargets(blocked, player, 10000)[0].base.slot_position, 4);
+  assert.deepEqual(recommendTargets(match, { uid: "observer" }, 1000), []);
+  assert.deepEqual(recommendTargets({ ...match, status: "ended" }, player, 1000), []);
 });
