@@ -26,6 +26,56 @@ export function bestAttack(base, war) {
       (attack.stars_earned === best.stars_earned && attack.destruction_pct > best.destruction_pct) ? attack : best, null);
 }
 
+const difficultyRank = { easy: 0, medium: 1, hard: 2 };
+
+export function recommendTargets(war, user, now) {
+  const side = battleSide(war, user);
+  if (!side || !user?.uid || war.status !== "battle") return [];
+  const remaining = attacksLeft(war, user.uid);
+  if (!remaining) return [];
+
+  const enemy = side === "a" ? "b" : "a";
+  const deficit = (war[`clan_${enemy}_stars`] ?? 0) - (war[`clan_${side}_stars`] ?? 0);
+  const options = [];
+  for (const base of war.problems) {
+    if (base.assigned_to_clan !== war[`clan_${enemy}_id`] || base.battle_order === "Hold") continue;
+    const mine = base.assigned_warrior_uid === user.uid;
+    if (base.assigned_warrior_uid && !mine) continue;
+    if (activeAttackers(war, base, now).some((attack) => attack.attacker_uid !== user.uid)) continue;
+
+    const earned = bestAttack(base, war)?.stars_earned ?? 0;
+    const available = 3 - earned;
+    if (available <= 0) continue;
+    const canLead = deficit >= 0 && available > deficit;
+    const canTie = available === deficit;
+    let reason;
+    if (canLead) {
+      const needed = earned + deficit + 1;
+      reason = `Earn ${needed} ${needed === 1 ? "star" : "stars"} here to take the lead`;
+    } else if (canTie) {
+      reason = "Earn 3 stars to tie. Destruction decides.";
+    } else if (deficit > 0) {
+      reason = `A perfect hit cuts the gap to ${deficit - available}`;
+    } else {
+      reason = `A perfect hit extends the lead to ${available - deficit}`;
+    }
+
+    options.push({
+      base, available, reason,
+      assignment: mine ? 2 : base.battle_order === "Priority" ? 1 : 0,
+      swing: canLead ? 2 : canTie ? 1 : 0,
+      difficulty: difficultyRank[base.difficulty] ?? 1,
+    });
+  }
+
+  // Follow clan orders first. On the last attempt, maximize the possible gain.
+  options.sort((a, b) => b.assignment - a.assignment || b.swing - a.swing ||
+    (remaining === 1 ? b.available - a.available : 0) ||
+    a.difficulty - b.difficulty || b.available - a.available ||
+    a.base.slot_position - b.base.slot_position);
+  return options.slice(0, Math.min(remaining, 2));
+}
+
 function leadingSide(stars, destruction) {
   const margin = stars || destruction;
   return margin > 0 ? "a" : margin < 0 ? "b" : null;
