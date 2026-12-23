@@ -131,6 +131,8 @@ function WarProblemView({ problemId, warId, targetKey }) {
           <span className="battle-kicker">{target ? `Base ${target.slot_position} · ${target.title}` : war ? "Select an enemy base on the map" : "Checking battle status"}</span>
           {war && player && target && <p>{remaining} / {war.attacks_per_member ?? 2} attacks left · Launching spends one attempt</p>}
           {war && war.status !== "battle" && <p>{war.status === "ended" ? "This war has ended. Return to the battlefield for final results." : "Attacks open during Battle Day."}</p>}
+          {war?.status === "battle" && target?.battle_order && <p className="battle-kicker">Order · {target.battle_order}</p>}
+          {war?.status === "battle" && target?.tag && <p>Assigned to {target.tag}</p>}
           {modifiers.length > 0 && <p>Active spells · {modifiers.map((spell) => WAR_SPELLS[spell.spell_type]?.name).filter(Boolean).join(" · ")}</p>}
         </div>
         {war?.status === "battle" && war.battle_end && <BattleTimer targetTime={war.battle_end} label="Battle ends in" />}

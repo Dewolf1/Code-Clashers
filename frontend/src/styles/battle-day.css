@@ -195,3 +195,24 @@
   .battle-node[data-attacked="true"] .battle-node__crest { animation: siege-pulse 1.6s ease-in-out infinite alternate; }
   @keyframes siege-pulse { to { box-shadow: 0 0 18px #fa8759aa; } }
 }
+
+.battle-orders, .battle-order-alert {
+  width: 100%;
+  padding: 12px;
+  background: #211c18;
+  border: 1px solid #866748;
+  border-radius: 10px;
+  text-align: left;
+}
+.battle-orders select {
+  color: var(--color-ink);
+  background: #11151d;
+  border: 1px solid #535966;
+  border-radius: 5px;
+  padding: 8px;
+  min-width: 0;
+}
+.battle-order-alert { max-width: min(300px, 85vw); font-size: .82rem; overflow-wrap: anywhere; }
+.battle-node__intel [data-order] { color: #ffab78; font-weight: 800; text-transform: uppercase; }
+.battle-node__intel [data-order="Hold"] { color: #99ceff; }
+.battle-node__intel [data-order="Cleanup"] { color: #8de5bc; }

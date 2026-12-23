@@ -6,7 +6,7 @@ import { MessageSquare, Send } from "lucide-react";
 
 const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/^http/, "ws");
 
-export default function WarChatHUD({ warId, uid, inline = false, bases = [], selected, onInspect }) {
+export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
@@ -18,6 +18,14 @@ export default function WarChatHUD({ warId, uid, inline = false, bases = [], sel
   const socket = useRef(null);
   const transcript = useRef(null);
   const visible = inline || open;
+  const listening = liveOrders || visible;
+  const [seenOrder, setSeenOrder] = useState(null);
+  const latestOrder = messages.findLast((message) => message.type === "event" &&
+    Array.isArray(message.affected) && message.affected.includes(uid));
+  function closeChat() {
+    setSeenOrder(latestOrder?.id);
+    setOpen(false);
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -65,13 +73,13 @@ export default function WarChatHUD({ warId, uid, inline = false, bases = [], sel
         timer = setTimeout(connect, Math.min(1000 * 2 ** attempts++, 30000));
       };
     }
-    if (visible) connect();
+    if (listening) connect();
     return () => {
       disposed = true;
       clearTimeout(timer);
       socket.current?.close();
     };
-  }, [warId, visible]);
+  }, [warId, listening]);
 
   useEffect(() => {
     if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
@@ -79,14 +87,15 @@ export default function WarChatHUD({ warId, uid, inline = false, bases = [], sel
 
   function messageBody(message) {
     const match = message.type === "chat" && /^\[base:([ab]-\d+)\](?: |$)/.exec(message.text);
-    const base = match && bases.find((item) => item.key === match[1]);
+    const key = message.type === "event" ? message.target : match?.[1];
+    const base = key && bases.find((item) => item.key === key);
     if (!base) return <p>{message.text}</p>;
     return <>
       <button type="button" className="prep-chat-target" onClick={() => {
-        setOpen(false);
+        closeChat();
         onInspect(base.key);
       }}>{base.label} →</button>
-      <p>{message.text.slice(match[0].length)}</p>
+      <p>{match ? message.text.slice(match[0].length) : message.text}</p>
     </>;
   }
 
@@ -100,9 +109,12 @@ export default function WarChatHUD({ warId, uid, inline = false, bases = [], sel
 
   return (
     <div className={inline ? "prep-chat" : "prep-chat prep-chat--floating"}>
+      {!visible && latestOrder && latestOrder.id !== seenOrder &&
+        <p className="battle-order-alert" role="status">{latestOrder.text}</p>}
       {!inline && <button className="btn-secondary" type="button" aria-expanded={open} onClick={() => {
-        setOpen(!open);
-        if (!open) {
+        if (open) return closeChat();
+        setOpen(true);
+        if (!liveOrders) {
           setStatus("Connecting");
           setMessages([]);
         }
@@ -112,7 +124,7 @@ export default function WarChatHUD({ warId, uid, inline = false, bases = [], sel
         <div className="prep-transcript" ref={transcript} role="log" aria-label="Clan messages">
           {messages.length === 0 && <p className="battle-muted">Share your attack plans with your clan.</p>}
           {messages.map((message, index) => <div className="prep-message" key={message.id || index} data-own={message.uid === uid}>
-            <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? "⚡ War report" : message.sender}</strong>{messageBody(message)}
+            <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? message.target ? "Battle orders" : "⚡ War report" : message.sender}</strong>{messageBody(message)}
           </div>)}
         </div>
         <form className="prep-chat__form" onSubmit={send}>

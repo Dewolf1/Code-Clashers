@@ -244,3 +244,25 @@ it("shares the attached territory and slot even after selection changes", async 
   expect(props.onInspect).toHaveBeenCalledWith("b-1");
   expect(screen.queryByRole("log")).toBeNull();
 });
+
+it("alerts affected warriors with chat closed and opens the ordered base", async () => {
+  let socket;
+  vi.stubGlobal("WebSocket", class {
+    close = vi.fn();
+    constructor() { socket = this; }
+  });
+  const inspect = vi.fn();
+  render(<WarChatHUD warId="winter" uid="ash" liveOrders onInspect={inspect}
+    bases={[{ key: "b-1", label: "River · Base 1" }]} />);
+  const notify = (id, uid) => act(() => socket.onmessage({ data: JSON.stringify({
+    type: "event", target: "b-1", affected: [uid], text: "Base 1 · Priority", id,
+  }) }));
+  notify("first", "mate");
+  expect(screen.queryByText("Base 1 · Priority")).toBeNull();
+  notify("second", "ash");
+  screen.getByText("Base 1 · Priority");
+  await userEvent.click(screen.getByText("Clan Comms"));
+  await userEvent.click(screen.getAllByText("River · Base 1 →")[1]);
+  expect(inspect).toHaveBeenCalledWith("b-1");
+  expect(screen.queryByText("Base 1 · Priority")).toBeNull();
+});

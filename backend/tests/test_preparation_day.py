@@ -138,6 +138,45 @@ class TestPreparationDay(unittest.TestCase):
         self.assertEqual(self.call("mate").json()["status"], "battle")
         self.assertEqual(self.base("mate", "b")["assigned_warrior_uid"], mate)
 
+    def test_battle_orders_notify_only_the_attacking_clan(self):
+        def order(name="alpha", **changes):
+            return self.call(name, "POST", "/tag-target", json={"slot_position": 1, **changes})
+
+        mate = self.warriors["mate"]
+        self.assertEqual(order(battle_order="Priority").status_code, 409)
+        order(assigned_to=mate).raise_for_status()
+        self.war_ref.update({"preparation_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
+        self.assertEqual(order("mate", assigned_to=None).status_code, 403)
+        self.assertEqual(order("outsider", battle_order="Hold").status_code, 403)
+        self.assertEqual(order(assigned_to=self.warriors["beta"]).status_code, 422)
+        self.assertEqual(order(battle_order="Rush").status_code, 422)
+        path = self.url + "/clan-comms"
+        with self.client.websocket_connect(path) as ally, self.client.websocket_connect(path) as enemy:
+            for socket, name in ((ally, "mate"), (enemy, "beta")):
+                socket.send_json({"token": self.warriors[name]})
+                self.assertEqual(socket.receive_json()["type"], "connected")
+            order(battle_order="Priority").raise_for_status()
+            notice = ally.receive_json()
+            self.assertEqual(notice["affected"], [mate])
+            self.assertEqual(notice["target"], "b-1")
+            self.assertIn("Priority", notice["text"])
+            self.assertEqual(self.base("mate", "b")["assigned_warrior_uid"], mate)
+            order(battle_order="Priority").raise_for_status()
+            order(assigned_to=self.warriors["alpha"]).raise_for_status()
+            notice = ally.receive_json()
+            self.assertEqual(notice["affected"], [mate, self.warriors["alpha"]])
+            self.assertIn("Mate released", notice["text"])
+            self.assertEqual(self.base("mate", "b")["battle_order"], "Priority")
+            self.assertIsNone(self.base("beta", "b")["battle_order"])
+            self.assertTrue(all(base["battle_order"] is None for base in self.client.get(self.url).json()["problems"]))
+            enemy.send_json({"text": "Private"})
+            self.assertEqual(enemy.receive_json()["text"], "Private")
+            for value in ("Hold", "Cleanup", None):
+                order(battle_order=value).raise_for_status()
+                self.assertEqual(self.base("mate", "b")["battle_order"], value)
+            order(assigned_to=None).raise_for_status()
+            self.assertIsNone(self.base("mate", "b")["tag"])
+
     def test_clan_comms_scope_and_server_identity(self):
         def connect():
             return self.client.websocket_connect(self.url + "/clan-comms")

@@ -412,3 +412,29 @@ it("times active attacks by territory and warns on both attack controls until ex
   await waitFor(() => expect(screen.queryByText(/Under attack · Ash/)).toBeNull(), { timeout: 3500 });
   expect(screen.queryAllByText(/Already attacking/)).toHaveLength(0);
 });
+
+it("lets a leader issue an order and reassign only enemy bases during battle", async () => {
+  const target = { assigned_to_clan: "river", slot_position: 1, title: "Keep", defense_traps: [] };
+  const war = {
+    war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", attacks: [], spells: [],
+    problems: [{ ...target, assigned_to_clan: "ember", title: "Gate" }, target],
+  };
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember", clan_role: "leader" });
+  vi.spyOn(api, "getWarLobby").mockResolvedValue({ war, roster: [{ uid: "mate", name: "Mate" }] });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  const save = vi.spyOn(api, "tagTarget").mockResolvedValue({});
+  render(<WarRoom warId="winter" />);
+  await screen.findByRole("option", { name: "Mate" });
+  fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+  fireEvent.change(screen.getByLabelText("Assigned warrior"), { target: { value: "mate" } });
+  load.mockResolvedValue({ ...war, problems: [war.problems[0], {
+    ...target, battle_order: "Hold", tag: "Mate", assigned_warrior_uid: "mate",
+  }] });
+  fireEvent.click(screen.getByRole("button", { name: "Send orders" }));
+  expect(save).toHaveBeenCalledWith("winter", { slot_position: 1, battle_order: "Hold", assigned_to: "mate" });
+  await screen.findByRole("button", { name: /Keep.*Hold.*Assigned to Mate/ });
+  fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
+  expect(screen.queryByRole("form", { name: "Battle orders" })).toBeNull();
+});
