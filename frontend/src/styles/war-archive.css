@@ -127,3 +127,15 @@
   .replay-controls { grid-template-columns: minmax(0, 1fr) auto; }
   .replay-controls__seek { grid-column: 1 / -1; grid-row: 2; }
 }
+
+.replay-highlight {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-left: 2px solid #edc088;
+  background: #edc08812;
+  color: #edc088;
+  font-size: .86rem;
+  overflow-wrap: anywhere;
+}
