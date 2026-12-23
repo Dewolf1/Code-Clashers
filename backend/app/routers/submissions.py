@@ -688,7 +688,8 @@ async def submit_code(
             war["attacks"] = [*war.get("attacks", []), attack_entry]
             scores = war_engine.compute_war_stars_and_destruction(war)
             attack_entry["war_stars_added"] = scores[score_key] - previous[score_key]
-            save(war_ref, {**scores, "attacks": war["attacks"]})
+            active = [entry for entry in war.get("active_attacks", []) if entry["attacker_uid"] != uid]
+            save(war_ref, {**scores, "attacks": war["attacks"], "active_attacks": active})
 
         participants = []
         if payload.duel_id:

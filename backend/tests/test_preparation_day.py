@@ -49,6 +49,34 @@ class TestPreparationDay(unittest.TestCase):
         return next(base for base in war["problems"]
                     if base["slot_position"] == 1 and base["assigned_to_clan"] == war[f"clan_{side}_id"])
 
+    def test_attack_presence_is_scoped_renewable_and_expires(self):
+        def pulse(name, action="start", session="one", slot=1):
+            return self.call(name, "PUT", "/attack-presence", json={
+                "session": session, "action": action, "target_slot": slot, "attempts_used": 0,
+            })
+
+        self.assertEqual(pulse("alpha").status_code, 409)
+        self.war_ref.update({"preparation_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
+        self.assertEqual(pulse("outsider").status_code, 403)
+        self.assertEqual(pulse("alpha", slot=99).status_code, 404)
+        pulse("alpha").raise_for_status()
+        first = self.call("mate").json()["active_attacks"][0]
+        self.assertEqual(first["attacker_name"], "Alpha")
+        self.assertNotIn("session", first)
+        pulse("alpha", "renew").raise_for_status()
+        self.assertEqual(self.call("mate").json()["active_attacks"][0]["started_at"], first["started_at"])
+        pulse("mate").raise_for_status()
+        self.assertEqual(len(self.call("beta").json()["active_attacks"]), 2)
+        pulse("alpha", session="two").raise_for_status()
+        pulse("alpha", "leave").raise_for_status()
+        pulse("mate", "leave").raise_for_status()
+        entries = self.war_ref.get().to_dict()["active_attacks"]
+        self.assertEqual([item["session"] for item in entries], ["two"])
+        entries[0]["expires_at"] = 0
+        self.war_ref.update({"active_attacks": entries})
+        self.assertEqual(self.call("mate").json()["active_attacks"], [])
+        self.assertEqual(pulse("alpha", "renew", "two").status_code, 410)
+
     def test_traps_recon_assignments_and_transition(self):
         trap = {"trap_name": "Duplicate defense", "input": "9,9\n18", "expected_output": "0,1", "slot_position": 1}
         self.assertEqual(self.call("outsider", "POST", "/defense-traps", json=trap).status_code, 403)
