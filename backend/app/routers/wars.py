@@ -605,6 +605,7 @@ def _read_war(war_id: str, uid: str | None = None):
         if base.assigned_to_clan != clan_id:
             base.defense_traps = []
         if base.assigned_to_clan == clan_id or not clan_id:
+            base.battle_order = None
             base.assigned_warrior_uid = None
             base.tag = None
     view.spells = [spell for spell in view.spells if spell.cast_by_clan == clan_id or spell.spell_type != "recon"]
@@ -822,30 +823,70 @@ async def tag_target_slot(
     uid = current_user["uid"]
 
     def assign(war, clan, role, members, db):
-        _require_preparation(war)
+        battle = war["status"] == WarStatus.BATTLE and war_id != "demo_war"
+        if battle:
+            if role != "leader":
+                raise HTTPException(403, "Only clan leaders can change Battle Day orders")
+        else:
+            _require_preparation(war)
+            if "battle_order" in payload.model_fields_set:
+                raise HTTPException(409, "Orders require an active clan battle")
+
         base = _tactical_base(war, clan, payload.slot_position, enemy=True)
+        previous = base.get("assigned_warrior_uid")
         assignee = payload.assigned_to
+        if battle and "assigned_to" not in payload.model_fields_set:
+            assignee = previous
         if war_id == "demo_war":
             base["tag"] = assignee
             return
         if role not in ("leader", "elder") and (
-            assignee not in (None, uid) or base.get("assigned_warrior_uid") not in (None, uid)
+            assignee not in (None, uid) or previous not in (None, uid)
         ):
             raise HTTPException(403, "Members can claim or clear only their own targets")
-        if assignee and assignee not in members:
+        if assignee is not None and assignee not in members:
             raise HTTPException(422, "Select a member of your clan")
-        player = (db.collection("users").document(assignee).get().to_dict() or {}) if assignee else {}
-        previous = base.get("assigned_warrior_uid")
-        if previous != assignee:
-            ready = war.get("preparation_ready", {})
-            if clan in ready:
-                ready[clan] = [member for member in ready[clan] if member not in (previous, assignee)]
-        base["assigned_warrior_uid"] = assignee
-        base["tag"] = player.get("username", assignee)
 
-    _update_war_tactics(war_id, uid, assign)
+        old_name = base.get("tag")
+        if previous != assignee:
+            player = (db.collection("users").document(assignee).get().to_dict() or {}) if assignee else {}
+            base["assigned_warrior_uid"] = assignee
+            base["tag"] = player.get("username") or assignee
+            if not battle:
+                ready = war.get("preparation_ready", {})
+                if clan in ready:
+                    ready[clan] = [member for member in ready[clan] if member not in (previous, assignee)]
+        if not battle:
+            return
+
+        changes = []
+        if "battle_order" in payload.model_fields_set and base.get("battle_order") != payload.battle_order:
+            base["battle_order"] = payload.battle_order
+            changes.append(payload.battle_order or "Order cleared")
+        if previous != assignee:
+            if previous:
+                changes.append(f"{old_name or previous} released")
+            if assignee:
+                changes.append(f"{base['tag']} assigned")
+        elif assignee and changes:
+            changes.append(f"Assigned to {base['tag']}")
+        if changes:
+            side = "b" if clan == war["clan_a_id"] else "a"
+            return assignee, clan, {
+                "type": "event", "id": uuid.uuid4().hex, "ts": time.time(),
+                "target": f"{side}-{payload.slot_position}",
+                "affected": list(dict.fromkeys(member for member in (previous, assignee) if member)),
+                "text": f"Base {payload.slot_position} · " + " · ".join(changes),
+            }
+
+        return assignee, clan, None
+
+    result = _update_war_tactics(war_id, uid, assign)
+    assignee, clan, message = result or (payload.assigned_to, None, None)
+    if message:
+        await clan_chat.push_event(f"{war_id}:{clan}", message)
     return {"war_id": war_id, "slot_position": payload.slot_position,
-            "assigned_to": payload.assigned_to, "success": True}
+            "assigned_to": assignee, "success": True}
 
 
 @router.put("/{war_id}/readiness")

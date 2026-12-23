@@ -18,6 +18,54 @@ import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
 import "@/styles/battle-day.css";
 
+function BattleOrders({ warId, target, roster, offline, onRefresh }) {
+  const [order, setOrder] = useState(target.battle_order || "");
+  const [warrior, setWarrior] = useState(target.assigned_warrior_uid || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const orderChanged = order !== (target.battle_order || "");
+  const warriorChanged = warrior !== (target.assigned_warrior_uid || "");
+
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await api.tagTarget(warId, {
+        slot_position: target.slot_position,
+        ...(orderChanged && { battle_order: order || null }),
+        ...(warriorChanged && { assigned_to: warrior || null }),
+      });
+      onRefresh();
+    } catch (err) {
+      setError(err.message || "Could not update orders.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <form className="battle-orders prep-form" aria-label="Battle orders" onSubmit={save}>
+    <span className="battle-kicker">Battle orders</span>
+    <div className="battle-feed__filters" role="group" aria-label="Target order">
+      {["Priority", "Hold", "Cleanup"].map((value) =>
+        <button key={value} type="button" aria-pressed={order === value} disabled={saving}
+          onClick={() => setOrder(order === value ? "" : value)}>{value}</button>)}
+    </div>
+    {order && <button className="battle-text-link" type="button" disabled={saving} onClick={() => setOrder("")}>Clear order</button>}
+    <label>Assigned warrior
+      <select disabled={saving || !roster?.length} value={warrior} onChange={(event) => setWarrior(event.target.value)}>
+        <option value="">Unassigned</option>
+        {warrior && !roster?.some((member) => member.uid === warrior) && <option value={warrior}>{target.tag}</option>}
+        {roster?.map((member) => <option key={member.uid} value={member.uid}>{member.name}</option>)}
+      </select>
+    </label>
+    <button className="btn-secondary" disabled={offline || saving || !(orderChanged || warriorChanged)}>
+      {saving ? "Sending…" : "Send orders"}
+    </button>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
 function ScorePreview({ war, target, best }) {
   const [stars, setStars] = useState(3);
   const defense = target.assigned_to_clan === war.clan_a_id ? "a" : "b";
@@ -383,6 +431,11 @@ export default function WarRoomClientView({ warId }) {
               <div><span>Best attack</span><StarRating stars={best?.stars_earned ?? 0} size={21} /></div>
               <div><span>Destruction</span><strong>{best?.destruction_pct ?? 0}%</strong></div>
             </div>
+            {battling && enemyTarget && target.battle_order && <p className="prep-feedback">Order · {target.battle_order}</p>}
+            {battling && enemyTarget && !demo && user?.clan_role === "leader" &&
+              <BattleOrders key={JSON.stringify([targetKey, target.battle_order, target.assigned_warrior_uid])}
+                warId={warId} target={target} roster={roster} offline={Boolean(error)}
+                onRefresh={() => setRevision((value) => value + 1)} />}
             {enemyTarget && target.tag && <p className="prep-feedback">Assigned to {target.tag}</p>}
             {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
             {warning && <p className="battle-notice" role="status">{warning}</p>}
@@ -420,7 +473,7 @@ export default function WarRoomClientView({ warId }) {
       </section>}
       {battling && needsRoster && <ClanAttackAvailability war={war} roster={roster} targets={enemyBases}
         onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
-      {battling && side && !demo && user && <WarChatHUD {...comms} />}
+      {battling && side && !demo && user && <WarChatHUD key={user.uid} {...comms} liveOrders />}
     </div>
   );
 }

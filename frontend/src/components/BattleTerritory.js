@@ -47,6 +47,7 @@ export default function BattleTerritory({ war, now, side, playerSide, viewSide =
               const seconds = Math.max(0, Math.floor(now / 1000 - entry.started_at));
               return `Under attack · ${entry.attacker_name} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
             }),
+            playerSide && side !== playerSide && base.battle_order,
             assignment && `Assigned to ${assignment}`,
             ...spellNames,
             destruction != null && destruction < 100 && `${destruction}% destruction · Tiebreak room`,
@@ -68,7 +69,7 @@ export default function BattleTerritory({ war, now, side, playerSide, viewSide =
               {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(assignment)}>{marker}</span> : <StarRating stars={stars} size={12} />}
               {matches && <span className="battle-node__match" aria-hidden="true">Match</span>}
               {intel && <span className="battle-node__intel">
-                {details.map((detail, index) => <span key={index} className={index > 0 && index <= attackers.length ? "battle-attacker" : undefined}>{detail}</span>)}
+                {details.map((detail, index) => <span key={index} data-order={detail === base.battle_order ? detail : undefined} className={index > 0 && index <= attackers.length ? "battle-attacker" : undefined}>{detail}</span>)}
               </span>}
             </button>
           );

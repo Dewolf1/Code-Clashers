@@ -137,7 +137,11 @@ class DefenseTrapCreate(BaseModel):
     expected_output: str = Field(max_length=1000)
 
 
+BattleOrder = Literal["Priority", "Hold", "Cleanup"]
+
+
 class WarProblem(BaseModel):
+    battle_order: BattleOrder | None = None
     problem_id: str
     title: str = ""
     difficulty: Difficulty
@@ -446,6 +450,7 @@ class DemoResetResponse(BaseModel):
 
 
 class TargetTagRequest(BaseModel):
+    battle_order: BattleOrder | None = None
     slot_position: int = Field(default=1, ge=1)
     assigned_to: str | None = Field(default=None, max_length=128)
 
