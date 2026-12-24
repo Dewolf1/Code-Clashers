@@ -243,28 +243,17 @@
 .battle-node__intel > span:first-child { color: #edc088; font-weight: 700; }
 
 /* Castle condition follows the best recorded attack, including during replay. */
-.battle-castle { position: relative; display: inline-grid; place-items: center; }
-.battle-castle[data-damage]::before {
-  content: "";
-  position: absolute;
-  inset: 5% 18% 9% 18%;
-  background: #ffbd76;
-  clip-path: polygon(60% 0, 36% 43%, 64% 40%, 32% 100%, 47% 51%, 21% 57%);
-  filter: drop-shadow(0 0 3px #f95921);
+.battle-castle {
+  position: relative;
+  display: inline-block;
+  width: var(--castle-size);
+  max-width: 100%;
+  aspect-ratio: 1;
+  background: url("/war-gatehouses.webp") left top / 200% 200% no-repeat;
 }
-.battle-castle__fire {
-  position: absolute;
-  top: -22%;
-  right: -25%;
-  color: #ffdc88;
-  fill: #ef531c;
-  filter: drop-shadow(0 0 4px #ff742baa);
-}
-.battle-castle[data-damage="ruined"] > svg:first-child {
-  color: #aca59c;
-  clip-path: polygon(0 0, 24% 0, 32% 45%, 50% 34%, 59% 52%, 100% 24%, 100% 100%, 0 100%);
-}
-.battle-castle[data-damage="ruined"] .battle-castle__fire { top: -12%; right: 0; }
+.battle-castle[data-damage="cracked"] { background-position: right top; }
+.battle-castle[data-damage="burning"] { background-position: left bottom; }
+.battle-castle[data-damage="ruined"] { background-position: right bottom; }
 .battle-node__crest:has([data-damage="burning"], [data-damage="ruined"]) {
   background: radial-gradient(ellipse at 50% 0%, #8b351c, #231a19 70%);
 }

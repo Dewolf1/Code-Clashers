@@ -367,3 +367,41 @@
   .war-command__goal { grid-column: 1 / -1; border-bottom: 1px solid var(--battle-line); }
   .war-command__clan:first-of-type { border: 0; }
 }
+
+.battle-page .battle-title h1 { font-size: clamp(2rem, 4vw, 3.3rem); }
+.battle-page .battle-score { padding: 7px 12px; gap: 8px; min-width: 0; }
+.battle-score strong { font-size: clamp(.95rem, 1.8vw, 1.45rem); }
+.battle-score b { font-size: clamp(1.8rem, 3vw, 2.6rem); }
+.command-drawer { border: 1px solid var(--battle-line); border-radius: 8px; background: var(--battle-panel); }
+.command-drawer > summary { padding: 9px 14px; color: var(--battle-gold); cursor: pointer; font-weight: 650; }
+.command-drawer .war-command { border: 0; border-top: 1px solid var(--battle-line); }
+.battle-map-toolbar { display: flex; flex-wrap: wrap; background: #11161d; }
+.battle-map-toolbar .battle-map-filters { flex-wrap: wrap; min-width: 0; }
+.battle-map-toolbar button { overflow-wrap: anywhere; }
+.battle-field__terrain { align-items: start; }
+.battle-node__crest { width: min(100%, 68px); }
+.battle-intel__crest .battle-castle { width: 84px; }
+.base-sheet-content { display: contents; }
+.battle-sheet-controls { display: none; }
+@media (max-width: 850px) {
+  .battle-page .battle-intel {
+    position: fixed;
+    z-index: calc(var(--z-sticky) + 1);
+    inset: auto 0 var(--mobile-attack-inset, 0px);
+    max-height: calc(80dvh - var(--mobile-attack-inset, 0px));
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 16px max(14px, env(safe-area-inset-bottom));
+    background: #171d26;
+    box-shadow: 0 -8px 32px #0009;
+    border-radius: 16px 16px 0 0;
+  }
+  .battle-intel[data-sheet="closed"], .battle-intel[data-sheet="collapsed"] .base-sheet-content,
+  .battle-page[data-mobile-attack-bar="true"] .battle-deploy { display: none; }
+  .battle-sheet-controls {
+    display: flex; align-self: stretch; justify-content: space-between; gap: 8px;
+    position: sticky; top: 0; z-index: 1; background: #171d26;
+  }
+  .battle-sheet-controls button { min-height: 44px; text-align: start; color: var(--battle-gold); }
+  .battle-mobile-attack__target { text-align: start; min-height: 44px; }
+}

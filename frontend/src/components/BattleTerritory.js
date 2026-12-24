@@ -1,4 +1,4 @@
-import { Castle, Flame, Shield } from "lucide-react";
+import { Shield } from "lucide-react";
 import StarRating from "./StarRating";
 import { activeAttackers, baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
@@ -19,10 +19,7 @@ export function matchesTacticalFilter(base, war, { filter, side, playerSide, pla
 
 export function BattleCastle({ destruction = 0, size = 23 }) {
   const damage = destruction >= 100 ? "ruined" : destruction >= 50 ? "burning" : destruction > 0 ? "cracked" : undefined;
-  return <span className="battle-castle" data-damage={damage} aria-hidden="true">
-    <Castle size={size} />
-    {destruction >= 50 && <Flame className="battle-castle__fire" size={size * .68} />}
-  </span>;
+  return <span className="battle-castle" data-damage={damage} style={{ "--castle-size": `${size * 2}px` }} aria-hidden="true" />;
 }
 
 export default function BattleTerritory({ war, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
@@ -73,7 +70,7 @@ export default function BattleTerritory({ war, now, impact, side, playerSide, vi
               onClick={() => onSelect(key)}>
               <span key={hit?.id ?? "rest"} className="battle-node__crest" data-impact={hit ? "hit" : undefined}>
                 <BattleCastle destruction={destruction} />
-                <small>{String(base.slot_position).padStart(2, "0")}</small>
+                <small>{selected === key && <span aria-hidden="true">◆ </span>}{String(base.slot_position).padStart(2, "0")}</small>
               </span>
               {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(assignment)}>{marker}</span> : <StarRating stars={stars} size={12} animate={hit?.gained > 0} animateFrom={hit?.from} />}
               {matches && <span className="battle-node__match" aria-hidden="true">Match</span>}

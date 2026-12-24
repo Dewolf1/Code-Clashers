@@ -526,3 +526,40 @@ it("recommends the stars needed to take the lead and updates without moving the 
   fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Recommended targets" })).toBeNull());
 });
+
+it("preserves mobile inspection across reconnects and returns focus after dismissal", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  try {
+    const war = {
+      war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
+      clan_a_name: "Ember", clan_b_name: "River", attacks: [], spells: [],
+      problems: ["Gate", "Tower"].map((title, i) => ({
+        assigned_to_clan: "river", slot_position: i + 1, title, defense_traps: [],
+      })),
+    };
+    const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+    vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+    vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+    render(<WarRoom warId="winter" />);
+    const tower = await screen.findByRole("button", { name: /Base 2, Tower/ });
+    tower.focus();
+    fireEvent.click(tower);
+    const sheet = screen.getByRole("region", { name: "Selected base" });
+    expect(document.activeElement).toBe(sheet);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Collapse base details" }));
+    expect(sheet.dataset.sheet).toBe("collapsed");
+    fireEvent(window, new Event("offline"));
+    const calls = load.mock.calls.length;
+    fireEvent(window, new Event("online"));
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(calls));
+    expect(tower.getAttribute("aria-pressed")).toBe("true");
+    expect(sheet.dataset.sheet).toBe("collapsed");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Inspect · Tower" }));
+    expect(sheet.dataset.sheet).toBe("expanded");
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    expect(sheet.dataset.sheet).toBe("closed");
+    expect(document.activeElement).toBe(tower);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
