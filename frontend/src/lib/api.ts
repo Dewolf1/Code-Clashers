@@ -21,7 +21,7 @@ async function request(endpoint: string, options: RequestInit = {}) {
     ...options.headers,
   });
 
-  if (!headers.has("Authorization") && typeof window !== "undefined") {
+  if (options.credentials !== "omit" && !headers.has("Authorization") && typeof window !== "undefined") {
     const token = await sessionToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
@@ -84,6 +84,8 @@ export const api = {
     request(`/wars/${encodeURIComponent(warId)}/attack-presence`, {
       method: "PUT", body: JSON.stringify(payload), keepalive: payload.action === "leave",
     }),
+  getBroadcast: (warId: string) =>
+    request(`/wars/${encodeURIComponent(warId)}/broadcast`, { cache: "no-store", credentials: "omit" }),
   warEvents: (warId: string) => new EventSource(`${API_BASE_URL}/wars/${encodeURIComponent(warId)}/events`),
   getWarLobby: () => request("/wars/lobby"),
   searchWar: (warSize = 5) => request("/wars/search", { method: "POST", body: JSON.stringify({ war_size: warSize }) }),

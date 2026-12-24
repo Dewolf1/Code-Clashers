@@ -443,6 +443,7 @@ export default function WarRoomClientView({ warId }) {
     <div className="arena-container battle-page" data-mobile-attack-bar={showMobileAttackBar}>
       <header className="battle-title">
         <div><span className="battle-kicker">{demo ? "Training exercise" : `${war.war_size}v${war.war_size} Clan War`}</span><h1>War Room</h1></div>
+        {spectator && <Link className="btn-secondary" href={`/wars/${encodeURIComponent(warId)}/broadcast`}>Broadcast</Link>}
         {war.tournament_id && <Link href={`/tournaments?cup=${war.tournament_id}`} className="battle-text-link">Tournament bracket →</Link>}
         <Link href="/wars/history" className="battle-text-link"><Flag size={16} aria-hidden="true" /> War history</Link>
       </header>

@@ -102,7 +102,7 @@ function ReplayShare({ path }) {
   </div>;
 }
 
-function ReplayPlayer({ war, warId, eventId }) {
+export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl }) {
   const { events, undated } = useMemo(() => replayTimeline(war), [war]);
   const [step, setStep] = useState(() => eventId ? events.findIndex((event) => event.id === eventId) + 1 : 0);
   const [speed, setSpeed] = useState(1);
@@ -115,7 +115,7 @@ function ReplayPlayer({ war, warId, eventId }) {
   const best = target && bestAttack(target, frame);
   const spells = target ? spellsForBase(frame, target) : [];
   const atEnd = step === events.length;
-  const sharePath = replayUrl(warId, event?.id);
+  const sharePath = linkToReplay(warId, event?.id);
   const missingEvent = eventId && !events.some((entry) => entry.id === eventId);
 
   useEffect(() => {

@@ -47,8 +47,21 @@ router = APIRouter()
 _war_event_queues: dict[str, list[asyncio.Queue]] = {}
 
 
+PUBLIC_EVENTS = {
+    "attack_presence": (),
+    "attack_result": ("slot", "stars", "timestamp"),
+    "spell_cast": ("spell_type", "target_slot", "timestamp"),
+    "phase_changed": ("phase",),
+    "demo_reset": ("war_id", "timestamp"),
+}
+
+
 async def publish_war_event(war_id: str, event: dict):
     """Forward only public war events, never clan chat or private recon."""
+    kind = event.get("type")
+    if kind not in PUBLIC_EVENTS or event.get("spell_type") == "recon":
+        return
+    event = {key: event[key] for key in ("type", *PUBLIC_EVENTS[kind]) if key in event}
     queues = _war_event_queues.get(war_id, [])
     payload = f"data: {json.dumps(event)}\n\n"
     for q in list(queues):
@@ -1090,6 +1103,23 @@ async def update_war_readiness(
 
 
 # ── Live War SSE Stream (Phase 7) ───────────────────────
+
+
+@router.get("/{war_id}/broadcast")
+async def public_broadcast(war_id: str):
+    """Always use the public projection, even for authenticated and demo viewers."""
+    view = _read_war(war_id)
+    return view.model_copy(update={
+        "spells": [spell for spell in view.spells if spell.spell_type != "recon"],
+    }).model_dump(include={
+        "war_id": True, "status": True, "war_size": True,
+        "clan_a_id": True, "clan_b_id": True, "clan_a_name": True, "clan_b_name": True,
+        "clan_a_stars": True, "clan_b_stars": True, "clan_a_destruction": True, "clan_b_destruction": True,
+        "battle_end": True, "preparation_end": True, "winner_clan_id": True,
+        "problems": {"__all__": {"assigned_to_clan", "slot_position", "title", "difficulty"}},
+        "spells": {"__all__": {"spell_id", "spell_type", "cast_by_clan", "target_slot", "created_at", "effect_summary"}},
+        "attacks": True, "active_attacks": True, "contributions": True, "clan_ratings": True,
+    })
 
 
 @router.get("/{war_id}/events")

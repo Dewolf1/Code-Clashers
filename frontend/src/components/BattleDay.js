@@ -196,7 +196,7 @@ export function BattleFeed({ war, live, onSelect, spectator = false, catchUp, on
   );
 }
 
-export function WarResults({ war, playerSide, playerUid }) {
+export function WarResults({ war, playerSide, playerUid, linkToReplay = replayUrl, broadcast = false }) {
   const [selection, setSelection] = useState(null);
   const winner = war.winner_clan_id;
   const winnerSide = winner ? winner === war.clan_a_id ? "a" : "b" : null;
@@ -236,12 +236,12 @@ export function WarResults({ war, playerSide, playerUid }) {
             <RatingChange rating={ratings[war[`clan_${team}_id`]]} />
           </div>)}
         </div>
-        <WarHighlights war={war} />
+        <WarHighlights war={war} linkToReplay={linkToReplay} />
         {war.war_id === "demo_war" ? <p className="battle-muted">Training wars do not change ratings.</p>
           : Object.keys(ratings).length === 0 && <p className="battle-muted">Rating changes are unavailable for this archived war.</p>}
         <div className="war-results__actions">
-          <Link className="btn-primary" href="/clans"><Flag size={17} aria-hidden="true" /> Back to Clan Lobby</Link>
-          {canReplay && <Link className="btn-secondary" href={replayUrl(war.war_id)}><Film size={17} aria-hidden="true" /> Watch replay</Link>}
+          {!broadcast && <Link className="btn-primary" href="/clans"><Flag size={17} aria-hidden="true" /> Back to Clan Lobby</Link>}
+          {canReplay && <Link className="btn-secondary" href={linkToReplay(war.war_id)}><Film size={17} aria-hidden="true" /> Watch replay</Link>}
           <a className="btn-secondary" href="#final-battlefield">Review battlefield</a>
         </div>
       </section>
@@ -265,7 +265,7 @@ export function WarResults({ war, playerSide, playerUid }) {
             <td>{row.attacks ?? "—"}
               {attacksByWarrior.has(row.uid) && <ul className="war-ledger__replays">
                 {attacksByWarrior.get(row.uid).map(({ id, data }, index) => (
-                  <li key={id}><Link className="battle-text-link" href={replayUrl(war.war_id, id)}
+                  <li key={id}><Link className="battle-text-link" href={linkToReplay(war.war_id, id)}
                     aria-label={`Replay ${row.name} attack ${index + 1} on base ${data.target_position}, ${data.stars_earned} stars`}>
                     Replay base {data.target_position} · {data.stars_earned} ★{Number.isFinite(data.war_stars_added) && ` (+${data.war_stars_added} then)`}
                   </Link></li>

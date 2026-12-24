@@ -39,3 +39,12 @@ class IdentityEvents(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ally.send_json.await_args.args[0]["type"], "event")
         self.assertEqual(ally.send_json.await_count, 3)
         other.send_json.assert_not_awaited()
+
+    async def test_broadcast_stream_drops_private_frames_and_fields(self):
+        queue = asyncio.Queue()
+        with patch.dict(wars._war_event_queues, {"war": [queue]}):
+            await wars.publish_war_event("war", {"type": "spell_cast", "spell_type": "recon"})
+            await wars.publish_war_event("war", {"type": "plan_changed", "reservation": "private"})
+            await wars.publish_war_event("war", {"type": "attack_presence", "draft": "private"})
+            self.assertEqual(queue.get_nowait(), 'data: {"type": "attack_presence"}\n\n')
+            self.assertTrue(queue.empty())

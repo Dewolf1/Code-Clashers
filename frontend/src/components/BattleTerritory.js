@@ -22,10 +22,10 @@ export function BattleCastle({ destruction = 0, size = 23 }) {
   return <span className="battle-castle" data-damage={damage} style={{ "--castle-size": `${size * 2}px` }} aria-hidden="true" />;
 }
 
-export default function BattleTerritory({ war, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
+export default function BattleTerritory({ war, territoryName, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
   const clanId = war[`clan_${side}_id`];
   const relation = viewSide ? (side === viewSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
-  const territoryLabel = viewSide && !playerSide ? `${relation} · ${war[`clan_${side}_name`]}` : relation;
+  const territoryLabel = territoryName || (viewSide && !playerSide ? `${relation} · ${war[`clan_${side}_name`]}` : relation);
   const preparing = war.status === "preparation";
   const bases = war.problems.filter((base) => base.assigned_to_clan === clanId)
     .sort((a, b) => a.slot_position - b.slot_position);

@@ -1,0 +1,65 @@
+.broadcast {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at top, #222936, #090d13 70%);
+  padding: clamp(8px, 1.4vw, 24px);
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.broadcast:fullscreen { overflow-y: auto; }
+.cast-controls, .cast-controls h1, .cast-controls button, .cast-strip {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.cast-controls h1 { font: 800 1.65rem var(--font-display); color: var(--battle-gold); margin-right: auto; }
+.cast-controls button, .cast-controls a, .cast-strip button, .cast-empty button {
+  border: 1px solid #424b59; border-radius: 7px; background: #191f28;
+  padding: 8px 12px; min-height: 40px; font-size: .83rem;
+}
+.cast-controls a, .cast-strip button[aria-pressed="true"] { color: #f7cb94; border-color: #815d36; }
+.cast-controls input, .cast-controls p { width: 100%; font-size: .85rem; }
+.cast-controls input { background: #111822; border: 1px solid #81735d; padding: 9px; }
+.broadcast .battle-score b { white-space: nowrap; }
+.broadcast .battle-score > div { min-width: 0; }
+.cast-map { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cast-strip { padding: 8px 14px; font-size: .85rem; }
+.cast-strip strong, .cast-events strong { color: var(--battle-gold); }
+.cast-map .battle-field__terrain {
+  min-height: max(350px, calc(100dvh - 315px));
+  align-items: stretch;
+}
+.cast-map .battle-territory { background: linear-gradient(180deg, color-mix(in srgb, var(--territory) 13%, transparent), transparent 50%); }
+.cast-map .battle-nodes { gap: 8px; padding-block: 12px; align-items: center; }
+.cast-map .battle-node { margin-top: 0; gap: 4px; }
+.cast-map .battle-node__intel > span:not(.battle-attacker) { display: none; }
+.cast-map .battle-node__intel:empty { display: none; }
+.cast-map .battle-node__crest { background: #0c121a85; }
+.cast-map .battle-castle { width: clamp(45px, 4.4vw, 80px); }
+.cast-map .battle-node__crest { width: min(100%, 86px); }
+.cast-events {
+  display: flex; overflow-x: auto; padding: 10px; gap: 10px;
+  background: #0e141c; font-size: .8rem; color: var(--color-ink-2);
+}
+.cast-events button { flex: 1 0 180px; border-left: 2px solid #796345; text-align: left; padding: 5px 12px; }
+.cast-events strong { display: block; }
+.cast-empty { padding: 20vh 1rem; text-align: center; }
+.cast-empty h2 { font: 800 2rem var(--font-display); margin-bottom: 16px; }
+@media (min-width: 1100px) {
+  .cast-map .battle-nodes:has(> :nth-child(10)) { grid-template-columns: repeat(5, minmax(0,1fr)); }
+  .cast-map .battle-nodes:not(:has(> :nth-child(7))) { min-height: calc(100dvh - 400px); }
+}
+@media (max-width: 720px), (max-height: 520px) {
+  .cast-controls { gap: 5px; }
+  .cast-controls h1 { font-size: 1.15rem; }
+  .cast-controls button, .cast-controls a { font-size: .75rem; padding: 6px 8px; }
+  .cast-map .battle-territory { padding: 8px 5px; }
+  .cast-map .battle-territory header { letter-spacing: .04em; }
+  .cast-map .battle-node { padding: 3px; }
+  .cast-map .battle-node__crest { min-height: 44px; }
+  .cast-map .battle-field__terrain { min-height: 0; }
+  .cast-strip { font-size: .78rem; padding: 7px; }
+  .cast-events button { flex-basis: 150px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .broadcast *, .broadcast *::before, .broadcast *::after { animation: none !important; transition: none !important; }
+}
