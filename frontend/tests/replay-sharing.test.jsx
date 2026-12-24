@@ -143,3 +143,60 @@ it("jumps to lead changes, exact ties and destruction swings at their original r
   score.getByText("14% destruction");
   score.getByText("12% destruction");
 });
+
+const comeback = {
+  ...war, winner_clan_id: "a", war_size: 2, clan_a_stars: 4, clan_b_stars: 3,
+  clan_a_destruction: 100, clan_b_destruction: 50, unused_attacks: { a: 1 },
+  problems: [1, 2].map((slot_position) => ({
+    assigned_to_clan: "b", slot_position, problem_id: "two sum", title: "Two Sum",
+  })),
+  attacks: [
+    ["b", "ice", 1, 3, 100], ["a", "ash", 1, 0, 0], ["a", "ash", 1, 1, 55],
+    ["a", "flint", 1, 2, 100], ["a", "rose", 2, 2, 100],
+  ].map(([attacker_clan_id, attacker_uid, target_position, stars_earned, destruction_pct], index) => ({
+    submission_id: `hit/${index}`, submitted_at: `2026-08-01T12:0${index}:00Z`, problem_id: "two sum",
+    attacker_clan_id, attacker_uid, target_position, stars_earned, destruction_pct,
+  })),
+  contributions: [
+    { uid: "ash", clan_id: "a", name: "Ash", attacks: 2, stars: 0, scoring_bases: 0 },
+    { uid: "flint", clan_id: "a", name: "Flint", attacks: 1, stars: 2, scoring_bases: 1 },
+    { uid: "rose", clan_id: "a", name: "Rose", attacks: 1, stars: 2, scoring_bases: 1 },
+    { uid: "idle", clan_id: "a", name: "Idle", attacks: 0, stars: 0, scoring_bases: 0 },
+  ],
+};
+
+it("uses final credit, links the decisive hit and compares the previous war across clans", async () => {
+  vi.spyOn(api, "getWarPerformance").mockResolvedValue([
+    { war_id: warId, ended_at: "2026-08-02" },
+    { war_id: "previous", ended_at: "2026-07-01", attacks: 2, stars: 3, scoring_bases: 1 },
+    { war_id: "future", ended_at: "2026-09-01", attacks: 2, stars: 4 },
+  ]);
+  render(<WarResults war={comeback} playerSide="b" playerUid="ash" />);
+  screen.getByText("Victory");
+  screen.getByText("Joint leaders");
+  screen.getByText("Flint · Rose");
+  screen.getByText(/overcame a 3-star deficit/);
+  const replay = screen.getByRole("link", { name: /Replay the decisive/ });
+  expect(new URL(replay.href).searchParams.get("event")).toBe("hit/4");
+  expect(screen.getByRole("link", { name: "Practice Two Sum →" }).getAttribute("href")).toBe("/problems/two%20sum?retry=war");
+  const ash = within(screen.getByRole("row", { name: /^Ash/ }));
+  ash.getByText("0.00");
+  const idle = within(screen.getByRole("row", { name: /^Idle/ }));
+  expect(idle.getAllByRole("cell")[3].textContent).toBe("—");
+  screen.getByText(/1 unused attack/);
+  await screen.findByText("Previous 1.50");
+  expect(screen.getByRole("link", { name: /Previous war/ }).getAttribute("href")).toBe("/wars/previous");
+});
+
+it("omits unsupported comeback and budget claims on older records and draws", async () => {
+  vi.spyOn(api, "getWarPerformance").mockResolvedValue([{ war_id: warId, ended_at: "2026-08-02" }]);
+  const legacy = { ...comeback, unused_attacks: {}, attacks: comeback.attacks.map((hit, index) =>
+    index === 0 ? { ...hit, submitted_at: null } : hit) };
+  const { rerender } = render(<WarResults war={legacy} playerUid="ash" />);
+  await screen.findByText("No earlier completed war recorded.");
+  expect(screen.queryByText("Comeback")).toBeNull();
+  expect(screen.queryByText(/unused attack/)).toBeNull();
+  rerender(<WarResults war={{ ...comeback, winner_clan_id: null }} />);
+  screen.getByText("Draw");
+  expect(screen.queryByText("Comeback")).toBeNull();
+});

@@ -226,3 +226,50 @@ export function replayFrame(war, events, step) {
   }
   return { frame, score };
 }
+
+export function replayTimeline(war) {
+  const activity = battleActivity(war);
+  const events = activity.filter((entry) => entry.at !== null).sort((a, b) => a.at - b.at);
+  const undated = activity.filter((entry) => entry.at === null);
+  let previousStars = 0;
+  let previousLead = 0;
+  for (const [index, event] of events.entries()) {
+    if (event.type !== "attack") continue;
+    const { a, b } = replayFrame(war, events, index + 1).score;
+    event.score = { a, b };
+    const stars = a.stars - b.stars;
+    const lead = Math.sign(stars || a.destruction - b.destruction);
+    const leader = lead > 0 ? war.clan_a_name : war.clan_b_name;
+    if (!stars && (previousStars || lead !== previousLead)) {
+      event.highlight = lead
+        ? `Stars tied · ${leader} leads on destruction`
+        : "Stars and destruction tied";
+    } else if (stars && (lead !== previousLead || !previousStars)) {
+      event.highlight = `${leader} takes the star lead`;
+    }
+    event.tookLead = lead !== previousLead && lead ? (lead > 0 ? "a" : "b") : null;
+    previousStars = stars;
+    previousLead = lead;
+  }
+  return { events, undated };
+}
+
+export function warComeback(war) {
+  const winner = ["a", "b"].find((side) => war.winner_clan_id && war.winner_clan_id === war[`clan_${side}_id`]);
+  if (!winner || !war.war_size) return null;
+  const { events, undated } = replayTimeline(war);
+  if (undated.some((event) => event.type === "attack")) return null;
+  const hits = events.filter((event) => event.type === "attack");
+  const final = hits.at(-1)?.score;
+  if (!final || ["a", "b"].some((side) => final[side].stars !== war[`clan_${side}_stars`])) return null;
+  const rival = winner === "a" ? "b" : "a";
+  let deficit = 0;
+  let decisive = null;
+  for (const hit of hits) {
+    const gap = hit.score[rival].stars - hit.score[winner].stars;
+    deficit = Math.max(deficit, gap);
+    if (hit.tookLead === winner) decisive = hit;
+  }
+  if (!deficit || !decisive?.data.submission_id) return null;
+  return { deficit, id: decisive.id, name: war[`clan_${winner}_name`] };
+}

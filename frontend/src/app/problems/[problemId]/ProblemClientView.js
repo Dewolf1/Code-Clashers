@@ -291,5 +291,5 @@ export default function ProblemClientView({ problemId }) {
   const warId = params.get("warId");
   const targetKey = params.get("target");
   return warId ? <WarProblemView key={`${warId}:${targetKey}:${problemId}`} problemId={problemId} warId={warId} targetKey={targetKey} />
-    : <PracticeWorkspace key={problemId} sprint={params.get("cup") === "sprint"} problemId={problemId} />;
+    : <PracticeWorkspace key={problemId} practiceRetry={params.get("retry") === "war"} sprint={params.get("cup") === "sprint"} problemId={problemId} />;
 }

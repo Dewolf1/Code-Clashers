@@ -473,3 +473,36 @@
 }
 
 .endgame :is(button, input, select, summary) { scroll-margin-block: 90px 155px; }
+
+.war-results { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.war-highlights, .war-performance dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+.war-highlights > div, .war-performance dl > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 13px 16px;
+  background: linear-gradient(120deg, #2e261eeb, #15191fee);
+  border: 1px solid #614c35;
+  border-radius: 8px;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.war-highlights strong, .war-performance dd { font: 750 1.55rem/1.1 var(--font-display); }
+.war-highlights a, .war-performance header a, .war-opportunities summary { color: var(--battle-gold); }
+.war-performance dl > div { background: #10141b; border-color: var(--battle-line); }
+.war-performance dt, .war-performance small { color: var(--color-ink-2); }
+.war-performance small { display: block; font: 400 .78rem var(--font-outlier); margin-top: 6px; }
+.war-retries, .war-opportunities div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.war-retries a { overflow-wrap: anywhere; white-space: normal; }
+.war-opportunities { font-size: .85rem; padding: 0 12px; border: 1px solid var(--battle-line); border-radius: 8px; }
+.war-opportunities summary { cursor: pointer; padding-block: 12px; }
+.war-opportunities span { background: #282d37; padding: 6px 9px; border-radius: 5px; }
+.war-opportunities div { margin-block: 8px 12px; }
+@media (max-width: 720px) {
+  .war-performance dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .war-performance dl > div { padding: 10px; }
+}

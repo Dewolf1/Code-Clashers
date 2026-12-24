@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Crosshair, Film, Link2, Pause, Play, SkipBack, SkipForward, Sparkles, Swords } from "lucide-react";
 import { api } from "@/lib/api";
-import { baseKey, bestAttack, battleActivity, battleMapUrl, replayFrame, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { baseKey, bestAttack, replayTimeline, battleMapUrl, replayFrame, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 import BattleTerritory from "./BattleTerritory";
 import StarRating from "./StarRating";
 import "@/styles/war-archive.css";
@@ -20,31 +20,6 @@ function ReplayScore({ war, score }) {
       <small>{score[side].destruction}% destruction</small>
     </div>)}
   </section>;
-}
-
-function replayTimeline(war) {
-  const activity = battleActivity(war);
-  const events = activity.filter((entry) => entry.at !== null).sort((a, b) => a.at - b.at);
-  const undated = activity.filter((entry) => entry.at === null);
-  let previousStars = 0;
-  let previousLead = 0;
-  for (const [index, event] of events.entries()) {
-    if (event.type !== "attack") continue;
-    const { a, b } = replayFrame(war, events, index + 1).score;
-    const stars = a.stars - b.stars;
-    const lead = Math.sign(stars || a.destruction - b.destruction);
-    const leader = lead > 0 ? war.clan_a_name : war.clan_b_name;
-    if (!stars && (previousStars || lead !== previousLead)) {
-      event.highlight = lead
-        ? `Stars tied · ${leader} leads on destruction`
-        : "Stars and destruction tied";
-    } else if (stars && (lead !== previousLead || !previousStars)) {
-      event.highlight = `${leader} takes the star lead`;
-    }
-    previousStars = stars;
-    previousLead = lead;
-  }
-  return { events, undated };
 }
 
 function ActionDetails({ event, war }) {

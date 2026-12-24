@@ -529,6 +529,8 @@ async def submit_code(
     from app.routers.problems import ensure_seeded_problems
     ensure_seeded_problems()
 
+    if payload.practice_retry and (payload.war_id or payload.duel_id):
+        raise HTTPException(400, "Practice retries cannot target a match")
     if payload.duel_id:
         from app.routers.duels import check_game, record_duel, signal
         if payload.war_id:
@@ -642,6 +644,7 @@ async def submit_code(
         "user_uid": uid,
         "problem_id": payload.problem_id,
         "war_id": payload.war_id,
+        "practice_retry": payload.practice_retry,
         "duel_id": payload.duel_id,
         "language": payload.language,
         "source_code": payload.source_code,
@@ -702,7 +705,7 @@ async def submit_code(
         if payload.duel_id:
             participants = record_duel(db, read, save, uid, payload, passed_count,
                                        status_enum == SubmissionStatus.ACCEPTED, sub_id)
-        elif not payload.war_id and status_enum == SubmissionStatus.ACCEPTED:
+        elif not payload.war_id and not payload.practice_retry and status_enum == SubmissionStatus.ACCEPTED:
             from app.routers.tournaments import record_sprint
             record_sprint(db, read, save, uid, payload.problem_id)
 
@@ -711,6 +714,8 @@ async def submit_code(
             **submission_record, "war_stars_added": added, "third_star_time_ms": third_star_time_ms,
             "integrity": integrity_report.model_dump(),
         })
+        if payload.practice_retry:
+            return None, []
         save(user_ref, {
             **profile,
             "problems_solved": profile.get("problems_solved", 0) + int(status_enum == SubmissionStatus.ACCEPTED),

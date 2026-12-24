@@ -22,7 +22,7 @@ def board(records, today):
     submitted = False
     for record in records:
         stamp = record.get("submitted_at")
-        if not stamp or not record.get("problem_id"):
+        if record.get("practice_retry") or not stamp or not record.get("problem_id"):
             continue
         if isinstance(stamp, str):
             stamp = datetime.fromisoformat(stamp)
