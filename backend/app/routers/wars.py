@@ -20,6 +20,7 @@ from app.models.schemas import (
     AttackPresenceRequest,
     CastSpellRequest,
     ClanResponse,
+    ClanPresenceRequest,
     DefenseTrap,
     DefenseTrapCreate,
     DemoResetResponse,
@@ -34,6 +35,7 @@ from app.models.schemas import (
     WarSpell,
     WarStatus,
 )
+from app.services.clan_presence import heartbeat
 from app.services.endgame import Endgame, plan_revision
 from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
@@ -921,6 +923,11 @@ async def target_plan(war_id: str, payload: TargetPlanRequest, current_user: dic
     clan, message = _update_war_tactics(war_id, uid, update)
     await clan_chat.push_event(f"{war_id}:{clan}", message)
     return {"success": True}
+
+
+@router.put("/{war_id}/clan-presence")
+def clan_presence(war_id: str, payload: ClanPresenceRequest, current_user: dict = Depends(get_current_user)):
+    return heartbeat(get_db(), war_id, current_user["uid"], payload)
 
 
 @router.put("/{war_id}/attack-presence")

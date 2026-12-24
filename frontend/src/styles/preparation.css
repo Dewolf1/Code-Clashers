@@ -122,3 +122,19 @@
 .prep-chat-target:hover { text-decoration: underline; }
 .prep-chat__form :is(.prep-chat-target, small) { grid-column: 1 / -1; }
 .prep-chat-target[aria-pressed="true"] { background: #352920; border-radius: 6px; }
+
+.clan-presence-list { width: 100%; }
+.clan-presence-list summary { cursor: pointer; padding: 10px 0; color: var(--battle-gold); }
+.clan-activity {
+  display: inline-block; max-width: 100%; overflow-wrap: anywhere;
+  color: #a2aab9; font-size: .8rem; border-radius: 6px; padding: 4px 7px;
+  background: #0e141d; border: 1px solid #ffffff18;
+}
+.clan-activity::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: currentColor; border-radius: 50%; }
+.clan-activity[data-state="online"] { color: #91dbb5; }
+.clan-activity[data-state="scouting"] { color: #9ed2ff; }
+.clan-activity[data-state="coding"] { color: #ffd796; }
+.clan-activity[data-state="idle"] { color: #c6b0db; }
+.clan-activity time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clan-attacking { color: #ffad85; }
+.presence-filter[aria-pressed="true"] { color: #91dbb5; border-color: currentColor; background: #13281f; }

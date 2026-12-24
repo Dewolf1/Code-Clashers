@@ -1,9 +1,11 @@
 import { useState } from "react";
+import ClanPresence, { activityFor, useRosterClock } from "./ClanPresence";
 import { api } from "@/lib/api";
 
-export default function ClanBattlePlan({ war, roster, targets, uid, offline, onSelect, onRefresh }) {
+export default function ClanBattlePlan({ war, presence, roster, targets, uid, offline, onSelect, onRefresh }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const now = useRosterClock(presence);
   const ready = new Set(war.ready_warriors);
   const assigned = targets.filter((base) => base.assigned_warrior_uid);
   const assignedIds = new Set(assigned.map((base) => base.assigned_warrior_uid));
@@ -36,6 +38,13 @@ export default function ClanBattlePlan({ war, roster, targets, uid, offline, onS
           {confirmed ? "Ready" : "Mark ready"}
         </button>
       </header>
+      {roster.length > 0 && <details className="clan-presence-list">
+        <summary>Warrior activity · {roster.length}</summary>
+        <ul className="prep-plan__targets">{roster.map(member => <li key={member.uid}>
+          <strong>{member.name}</strong>
+          <ClanPresence war={war} row={activityFor(presence, member.uid, now)} now={now} />
+        </li>)}</ul>
+      </details>}
       {!myAssignment && <p className="battle-muted">Get an attack assignment to mark yourself ready.</p>}
       {error && <p role="alert">{error}</p>}
       <ul className="prep-plan__targets">
