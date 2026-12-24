@@ -289,3 +289,22 @@ it("reserves the final minute and sound cues for Battle Day and stops at expiry"
   act(() => vi.advanceTimersByTime(61000));
   expect(cue).toHaveBeenCalledTimes(7);
 });
+
+it("marks a shared route stale and opens the selected enemy base", async () => {
+  let socket;
+  vi.stubGlobal("WebSocket", class {
+    close = vi.fn();
+    constructor() { socket = this; }
+  });
+  const inspect = vi.fn();
+  render(<WarChatHUD warId="winter" uid="ash" liveOrders onInspect={inspect} planningRevision="new"
+    bases={[{ key: "b-2", label: "River · Base 2" }]} />);
+  act(() => socket.onmessage({ data: JSON.stringify({
+    type: "chat", sender: "Scout", text: "Projected 14–12", revision: "old",
+    route: [{ target: "b-2", name: "Ash", stars: 3, destruction: 100 }],
+  }) }));
+  await userEvent.click(screen.getByText("Clan Comms"));
+  screen.getByText(/Battle changed/);
+  await userEvent.click(screen.getByText(/Ash → Base 2/));
+  expect(inspect).toHaveBeenCalledWith("b-2");
+});

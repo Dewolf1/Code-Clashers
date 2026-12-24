@@ -273,6 +273,69 @@ class TestPreparationDay(unittest.TestCase):
             order(assigned_to=None).raise_for_status()
             self.assertIsNone(self.base("mate", "b")["tag"])
 
+    def test_endgame_projection_budget_and_private_share(self):
+        hits = []
+        for side, scores in (("a", [1, 1, 3, 3, 2]), ("b", [3, 3, 3, 3, 0])):
+            for slot, stars in enumerate(scores, 1):
+                hits.append({"attacker_uid": self.warriors["mate"] if side == "a" and slot <= 2 else "former",
+                             "attacker_clan_id": self.war[f"clan_{side}_id"], "target_position": slot,
+                             "problem_id": "prob_two_sum", "stars_earned": stars,
+                             "destruction_pct": [0, 60, 100, 100][stars]})
+        scores = war_engine.compute_war_stars_and_destruction({**self.war, "attacks": hits})
+        self.war_ref.update({"status": "battle", "attacks": hits, **scores})
+        revision = self.call("alpha").json()["planning_revision"]
+        first = {"uid": self.warriors["alpha"], "slot": 1, "stars": 3, "destruction": 100}
+        second = {**first, "slot": 2}
+
+        def plan(steps, action="preview", name="alpha"):
+            return self.call(name, "POST", "/endgame", json={
+                "steps": steps, "action": action, "revision": revision,
+            })
+
+        distinct = plan([first, second]).json()
+        self.assertEqual((distinct["stars"], distinct["opponent"][0]), (14, 12))
+        self.assertEqual(distinct["destruction"], 100)
+        self.assertFalse(distinct["secure"])
+        repeated = plan([first, first]).json()
+        self.assertEqual((repeated["stars"], repeated["destruction"]), (12, 92))
+        self.assertEqual(repeated["rows"][1]["stars"], 0)
+        self.assertEqual(repeated["left"][first["uid"]], 0)
+        self.assertEqual(plan([first, {**first, "stars": 1, "destruction": 50}]).json()["stars"], 12)
+        self.assertEqual(len(plan([], "suggest").json()["steps"]), 1)
+        for invalid in ([first] * 3, [{**first, "uid": self.warriors["mate"]}],
+                        [{**first, "destruction": 50}], [{**first, "stars": 0}]):
+            self.assertEqual(plan(invalid, "share").status_code, 422)
+        self.assertEqual(plan([first], "share", "beta").status_code, 409)
+        self.assertEqual(plan([first], "share", "outsider").status_code, 403)
+        path = self.url + "/clan-comms"
+        with self.client.websocket_connect(path) as ally, self.client.websocket_connect(path) as opponent:
+            for socket, name in ((ally, "mate"), (opponent, "beta")):
+                socket.send_json({"token": self.warriors[name]})
+                self.assertEqual(socket.receive_json()["type"], "connected")
+            plan([first, second], "share").raise_for_status()
+            message = ally.receive_json()
+            self.assertEqual(message["revision"], revision)
+            self.assertEqual([item["target"] for item in message["route"]], ["b-1", "b-2"])
+            opponent.send_json({"text": "private"})
+            self.assertEqual(opponent.receive_json()["text"], "private")
+        self.assertEqual(self.war_ref.get().to_dict()["attacks"], hits)
+        self.call("alpha", "POST", "/tag-target", json={"slot_position": 1, "battle_order": "Hold"}).raise_for_status()
+        self.assertEqual(plan([first], "share").status_code, 409)
+        revision = self.call("alpha").json()["planning_revision"]
+        self.assertIn("Hold order", plan([first]).json()["rows"][0]["warnings"])
+        # Bring both clans to 92% on tied stars after the first simulated hit.
+        hits[9]["destruction_pct"] = 60
+        hits[5]["attacker_uid"] = hits[6]["attacker_uid"] = self.warriors["beta"]
+        self.war_ref.update({"attacks": hits, "clan_b_destruction": 92})
+        revision = self.call("alpha").json()["planning_revision"]
+        tie = plan([first]).json()
+        self.assertEqual([tie["stars"], tie["destruction"]], tie["opponent"])
+        self.assertFalse(tie["secure"])
+        self.assertTrue(plan([first, second]).json()["secure"])
+        suggestion = plan([], "suggest").json()
+        self.assertEqual(len(suggestion["steps"]), 2)
+        self.assertEqual(suggestion["steps"][0]["slot"], 2)
+
     def test_clan_comms_scope_and_server_identity(self):
         def connect():
             return self.client.websocket_connect(self.url + "/clan-comms")

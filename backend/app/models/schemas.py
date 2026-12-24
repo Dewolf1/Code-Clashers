@@ -235,7 +235,22 @@ class ActiveAttack(BaseModel):
     expires_at: float
 
 
+class PlannedHit(BaseModel):
+    uid: str = Field(min_length=1, max_length=128)
+    slot: int = Field(ge=1)
+    stars: int = Field(ge=0, le=3)
+    destruction: float = Field(ge=0, le=100)
+
+
+class EndgameRequest(BaseModel):
+    action: Literal["preview", "suggest", "share"]
+    revision: str
+    steps: list[PlannedHit] = Field(default_factory=list, max_length=200)
+
+
 class WarResponse(BaseModel):
+    planning_members: list[str] = Field(default_factory=list)
+    planning_revision: str | None = None
     unused_attacks: dict[str, int] = Field(default_factory=dict)
     active_attacks: list[ActiveAttack] = Field(default_factory=list)
     ready_warriors: list[str] = Field(default_factory=list)

@@ -328,6 +328,7 @@ export default function WarRoomClientView({ warId }) {
   }, [deadline]);
 
   const side = war ? battleSide(war, user) : null;
+  const memberList = JSON.stringify(war?.planning_members);
   const needsRoster = !demo && Boolean(side && user?.clan_id && (preparing || battling));
   useEffect(() => {
     if (!needsRoster) return;
@@ -336,7 +337,7 @@ export default function WarRoomClientView({ warId }) {
       if (active) setRoster(lobby.war?.war_id === warId ? lobby.roster : []);
     }).catch(() => { if (active) setRoster([]); });
     return () => { active = false; };
-  }, [needsRoster, user?.clan_id, warId, revision]);
+  }, [needsRoster, user?.clan_id, warId, revision, memberList]);
 
   useEffect(() => {
     if (hasRating) refreshUser();
@@ -425,7 +426,7 @@ export default function WarRoomClientView({ warId }) {
   }
 
   const comms = {
-    warId, uid: user?.uid, selected: targetKey, onInspect: inspectBase,
+    warId, uid: user?.uid, planningRevision: war.planning_revision, selected: targetKey, onInspect: inspectBase,
     bases: war.problems.map((base) => ({
       key: baseKey(base, war),
       label: `${base.assigned_to_clan === war.clan_a_id ? war.clan_a_name : war.clan_b_name} · Base ${base.slot_position} · ${base.title}`,
