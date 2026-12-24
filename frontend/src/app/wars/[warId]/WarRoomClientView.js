@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, Crown, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
@@ -137,6 +138,9 @@ export default function WarRoomClientView({ warId }) {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [selection, setTargetSelection] = useState(null);
+  const [sheet, setSheet] = useState(() => params.get("target") || reportId ? "expanded" : "closed");
+  const sheetLauncher = useRef(null);
+  const intelRef = useRef(null);
   const [impact, setImpact] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
   const [mapFilter, setMapFilter] = useState("all");
@@ -359,9 +363,25 @@ export default function WarRoomClientView({ warId }) {
     }
   }
 
-  function inspectBase(key) {
-    setSelection(key);
-    document.getElementById("selected-war-base")?.focus();
+  function inspectBase(key, focusDesktop = true) {
+    if (window.matchMedia?.("(max-width: 850px)").matches) {
+      if (!intelRef.current?.contains(document.activeElement)) sheetLauncher.current = document.activeElement;
+      flushSync(() => {
+        setSelection(key);
+        setSheet("expanded");
+      });
+    } else {
+      setSelection(key);
+      if (!focusDesktop) return;
+    }
+    intelRef.current?.focus();
+  }
+
+  function dismissSheet() {
+    setSheet("closed");
+    const launcher = sheetLauncher.current;
+    const fallback = document.querySelector('.battle-node[aria-pressed="true"]');
+    (launcher?.isConnected && launcher !== document.body ? launcher : fallback)?.focus();
   }
 
   const comms = {
@@ -402,8 +422,9 @@ export default function WarRoomClientView({ warId }) {
           {war.status === "preparation" && war.preparation_end && <BattleTimer targetTime={war.preparation_end} label="Battle begins in" />}
         </div>
       </section>}
-      {battling && side && user && <CommandDashboard war={war} side={side} user={user}
-        roster={roster} onInspect={inspectBase} />}
+      {battling && side && user && <details className="command-drawer"><summary>Command dashboard</summary>
+        <CommandDashboard war={war} side={side} user={user}
+        roster={roster} onInspect={inspectBase} /></details>}
       {battling && impact?.leader && <div key={impact.id} role="status" className="battle-lead" data-side={impact.leader}>
         <Crown size={28} aria-hidden="true" />
         <div>
@@ -428,7 +449,7 @@ export default function WarRoomClientView({ warId }) {
       </p>}
       {sawPreparation && war.status === "battle" && <p className="battle-notice" role="status">
         Battle Day is live. Defense traps are locked and attacks are open.
-        {side && !enemyTarget && preferredEnemy && <> <button type="button" onClick={() => setSelection(baseKey(preferredEnemy, war))}>Select enemy target</button></>}
+        {side && !enemyTarget && preferredEnemy && <> <button type="button" onClick={() => inspectBase(baseKey(preferredEnemy, war))}>Select enemy target</button></>}
       </p>}
       {report && <section className="battle-debrief" aria-labelledby="battle-debrief-title" role="status">
         <div>
@@ -449,81 +470,94 @@ export default function WarRoomClientView({ warId }) {
       <div id={ended ? "final-battlefield" : undefined} className="battle-layout" data-preparing={preparing} data-live-battle={battling || ended}>
         <section className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
-          {spectator && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Spectator perspective">
-            {["a", "b"].map((team) => (
-              <button key={team} type="button" aria-pressed={spectatorSide === team} onClick={() => setSpectatorSide(team)}>
-                View as {war[`clan_${team}_name`]}
-              </button>
-            ))}
-          </div>}
-          {battling && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Tactical map filters">
-            {MAP_FILTERS.filter(([value]) => value !== "assigned" || (side && user)).map(([value, label]) =>
-              <button key={value} type="button" aria-pressed={mapFilter === value} onClick={() => setMapFilter(value)}>
-                {label}
-              </button>)}
-          </div>}
+          <div className="battle-map-toolbar">
+            {spectator && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Spectator perspective">
+              {["a", "b"].map((team) => (
+                <button key={team} type="button" aria-pressed={spectatorSide === team} onClick={() => setSpectatorSide(team)}>
+                  View as {war[`clan_${team}_name`]}
+                </button>
+              ))}
+            </div>}
+            {battling && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Tactical map filters">
+              {MAP_FILTERS.filter(([value]) => value !== "assigned" || (side && user)).map(([value, label]) =>
+                <button key={value} type="button" aria-pressed={mapFilter === value} onClick={() => setMapFilter(value)}>
+                  {label}
+                </button>)}
+            </div>}
+          </div>
           {battling && mapFilter !== "all" && !hasFilterMatches && (
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
-          {battling && side && user && remaining > 0 && !error &&
-            <TargetSuggestions war={war} user={user} now={now} remaining={remaining} onInspect={inspectBase} />}
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={setSelection} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
+            {["a", "b"].map((team) => <BattleTerritory impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
             <button type="button" aria-label="Refresh battlefield" title="Refresh battlefield" onClick={() => setRevision((value) => value + 1)}><RotateCw size={16} /></button>
           </div>
+          {battling && side && user && remaining > 0 && !error &&
+            <TargetSuggestions war={war} user={user} now={now} remaining={remaining} onInspect={inspectBase} />}
         </section>
-        <section id="selected-war-base" tabIndex={-1} className="battle-intel" aria-label="Selected base">
-          {target ? <>
-            <span className="battle-kicker"><Crosshair size={16} aria-hidden="true" /> {viewTargetLabel} {String(target.slot_position).padStart(2, "0")}</span>
-            <div className="battle-intel__crest" data-side={targetKey[0]}><BattleCastle destruction={best?.destruction_pct} size={47} /></div>
-            <h2>{target.title}</h2>
-            <span className={`battle-difficulty badge-${target.difficulty}`}>{target.difficulty}</span>
-            {preparing ? side ? <PreparationPanel key={targetKey} war={war} target={target} clanId={war[`clan_${side}_id`]} user={user}
-              roster={roster ?? []} offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />
-              : <p className="battle-muted">Clan members can scout and prepare defenses.</p> : <>
-            <div className="battle-intel__stats">
-              <div><span>Best attack</span><StarRating stars={best?.stars_earned ?? 0} size={21} /></div>
-              <div><span>Destruction</span><strong>{best?.destruction_pct ?? 0}%</strong></div>
-            </div>
-            {battling && enemyTarget && target.battle_order && <p className="prep-feedback">Order · {target.battle_order}</p>}
-            {battling && enemyTarget && !demo && user?.clan_role === "leader" &&
-              <BattleOrders key={JSON.stringify([targetKey, target.battle_order, target.assigned_warrior_uid])}
-                warId={warId} target={target} roster={roster} offline={Boolean(error)}
-                onRefresh={() => setRevision((value) => value + 1)} />}
-            {enemyTarget && target.tag && <p className="prep-feedback">Assigned to {target.tag}</p>}
-            {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
-            {warning && <p className="battle-notice" role="status">{warning}</p>}
-            {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
-              : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
-            {battling && <ScorePreview key={`preview-${targetKey}`} war={war} target={target} best={best} />}
-            {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
-              clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
-              offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
-            </>}
-            {(battling || ended) && <BaseAttackHistory war={war} base={target} best={best} />}
-            {spectator && <SpectatorSpellEffects war={war} base={target} />}
-          </> : <p className="battle-muted">No bases assigned.</p>}
+        <section ref={intelRef} data-sheet={sheet} onKeyDown={(event) => {
+          if (event.key === "Escape" && window.matchMedia?.("(max-width: 850px)").matches) dismissSheet();
+        }} id="selected-war-base" tabIndex={-1} className="battle-intel" aria-label="Selected base">
+          <div className="battle-sheet-controls">
+            <button type="button" aria-expanded={sheet === "expanded"} aria-controls="base-sheet-content"
+              onClick={() => setSheet(sheet === "expanded" ? "collapsed" : "expanded")}>
+              {sheet === "collapsed" ? `Inspect · ${target?.title ?? "Base"}` : "Collapse base details"}
+            </button>
+            <button type="button" onClick={dismissSheet}>Close</button>
+          </div>
+          <div className="base-sheet-content" id="base-sheet-content">
+            {target ? <>
+              <span className="battle-kicker"><Crosshair size={16} aria-hidden="true" /> {viewTargetLabel} {String(target.slot_position).padStart(2, "0")}</span>
+              <div className="battle-intel__crest" data-side={targetKey[0]}><BattleCastle destruction={best?.destruction_pct} size={47} /></div>
+              <h2>{target.title}</h2>
+              <span className={`battle-difficulty badge-${target.difficulty}`}>{target.difficulty}</span>
+              {preparing ? side ? <PreparationPanel key={targetKey} war={war} target={target} clanId={war[`clan_${side}_id`]} user={user}
+                roster={roster ?? []} offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />
+                : <p className="battle-muted">Clan members can scout and prepare defenses.</p> : <>
+              <div className="battle-intel__stats">
+                <div><span>Best attack</span><StarRating stars={best?.stars_earned ?? 0} size={21} /></div>
+                <div><span>Destruction</span><strong>{best?.destruction_pct ?? 0}%</strong></div>
+              </div>
+              {battling && enemyTarget && target.battle_order && <p className="prep-feedback">Order · {target.battle_order}</p>}
+              {battling && enemyTarget && !demo && user?.clan_role === "leader" &&
+                <BattleOrders key={JSON.stringify([targetKey, target.battle_order, target.assigned_warrior_uid])}
+                  warId={warId} target={target} roster={roster} offline={Boolean(error)}
+                  onRefresh={() => setRevision((value) => value + 1)} />}
+              {enemyTarget && target.tag && <p className="prep-feedback">Assigned to {target.tag}</p>}
+              {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
+              {warning && <p className="battle-notice" role="status">{warning}</p>}
+              {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
+                : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
+              {battling && <ScorePreview key={`preview-${targetKey}`} war={war} target={target} best={best} />}
+              {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
+                clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
+                offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
+              </>}
+              {(battling || ended) && <BaseAttackHistory war={war} base={target} best={best} />}
+              {spectator && <SpectatorSpellEffects war={war} base={target} />}
+            </> : <p className="battle-muted">No bases assigned.</p>}
+          </div>
         </section>
         {(battling || ended) && <BattleFeed war={war} catchUp={catchUp} onDismiss={() => setCatchUp(null)} spectator={spectator} live={battling && streamOnline && !error} onSelect={inspectBase} />}
         {preparing && side && <div className="prep-coordination">
           <section className="prep-orders" aria-labelledby="prep-orders-title">
             <h2 id="prep-orders-title"><ClipboardList size={20} aria-hidden="true" /> Attack Plan</h2>
             {assigned.length ? <ul>{assigned.map((base) => <li key={baseKey(base, war)}>
-              <button type="button" onClick={() => setSelection(baseKey(base, war))}><strong>Base {base.slot_position} · {base.title}</strong><span>{base.tag}</span></button>
+              <button type="button" onClick={() => inspectBase(baseKey(base, war))}><strong>Base {base.slot_position} · {base.title}</strong><span>{base.tag}</span></button>
             </li>)}</ul> : <p className="battle-muted">Select an enemy base to claim it or assign it to a clanmate.</p>}
           </section>
           {!demo && user && <WarChatHUD {...comms} inline />}
         </div>}
       </div>
       {showMobileAttackBar && <section className="battle-mobile-attack" aria-label="Battle Day attack controls">
-        <div className="battle-mobile-attack__target">
+        <button type="button" className="battle-mobile-attack__target" aria-controls="selected-war-base" onClick={() => inspectBase(targetKey)}>
           <strong title={target.title}>Base {target.slot_position} · {target.title}</strong>
           {warning && <span>{warning}</span>}
           <span>{remaining} {remaining === 1 ? "attack" : "attacks"} left</span>
-        </div>
+        </button>
         {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary">
           <Swords size={16} aria-hidden="true" /> Prepare attack
         </Link> : <button className="btn-primary" type="button" disabled>Prepare attack</button>}
