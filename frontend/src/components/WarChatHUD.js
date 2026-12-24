@@ -1,15 +1,36 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { sessionToken } from "@/lib/session";
-import { MessageSquare, Send } from "lucide-react";
+import { MapPin, MessageSquare, Send } from "lucide-react";
 
 const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/^http/, "ws");
 
-export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange, planningRevision }) {
+const PINGS = ["Attack here", "Need help", "Avoid", "Use spell"];
+
+function PingControls({ base, online, send, notice }) {
+  const [action, setAction] = useState("");
+  return <div className="clan-ping">
+    <label><MapPin size={16} aria-hidden="true" />Clan ping
+      <select value={action} onChange={event => setAction(event.target.value)}>
+        <option value="">Choose action</option>
+        {PINGS.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </label>
+    {action && <button type="button" disabled={!online} onClick={() => {
+      if (send(action)) setAction("");
+    }}>Send “{action}” · {base.label}</button>}
+    <span role="status">{online ? notice : "Waiting for Clan Comms"}</span>
+  </div>;
+}
+
+export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange, planningRevision, pingHost, onPings }) {
   const refreshPlan = useRef(onPlanChange);
   useEffect(() => { refreshPlan.current = onPlanChange; }, [onPlanChange]);
   const [messages, setMessages] = useState([]);
+  const [notice, setNotice] = useState("");
+  const pingBase = bases.find(base => base.key === selected);
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
   const target = bases.find((base) => base.key === (attachment ?? selected));
@@ -60,7 +81,17 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
           attempts = 0;
         } else if (message.type === "plan_changed") {
           refreshPlan.current?.();
-        } else if (message.type === "chat" || message.type === "event") {
+        } else if (message.type === "ping_error") {
+          if (typeof message.text !== "string") return;
+          setNotice(Number.isFinite(message.retry_ms)
+            ? `Try again in ${Math.ceil(message.retry_ms / 1000)}s.` : message.text);
+        } else if (["ping", "chat", "event"].includes(message.type)) {
+          if (message.type === "ping") {
+            if (!PINGS.includes(message.text) || typeof message.sender !== "string" ||
+                typeof message.target !== "string" || !/^[ab]-[1-9]\d*$/.test(message.target) ||
+                !message.id || !Number.isFinite(message.remaining_ms)) return;
+            message.expires = Date.now() + Math.min(message.remaining_ms, 15000);
+          }
           if (typeof message.text !== "string" || !message.text.trim()) return;
           if (message.type === "chat" && typeof message.sender !== "string") return;
           if (message.id !== undefined && typeof message.id !== "string") return;
@@ -91,7 +122,42 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
     if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [messages, visible]);
 
+  useEffect(() => {
+    if (!onPings) return;
+    let timer;
+    function update() {
+      const now = Date.now();
+      const active = messages.filter(item => item.type === "ping" && item.expires > now);
+      onPings(active);
+      if (active.length) timer = setTimeout(update, Math.min(...active.map(item => item.expires)) - now);
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [messages, onPings]);
+
+  useEffect(() => () => onPings?.([]), [onPings]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function sendPing(action) {
+    if (socket.current?.readyState !== WebSocket.OPEN) return false;
+    setNotice("");
+    socket.current.send(JSON.stringify({ type: "ping", action, target: selected }));
+    return true;
+  }
+
   function messageBody(message) {
+    if (message.type === "ping") {
+      const base = bases.find(item => item.key === message.target);
+      return base && <button type="button" className="prep-chat-target" onClick={() => {
+        closeChat();
+        onInspect(base.key);
+      }}>{message.text} · {base.label} →</button>;
+    }
     if (message.type === "chat" && Array.isArray(message.route) && message.route.length &&
         message.route.every((step) => typeof step?.name === "string" && Number.isFinite(step.stars) &&
           Number.isFinite(step.destruction) && bases.some((base) => base.key === step.target))) {
@@ -127,6 +193,9 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
 
   return (
     <div className={inline ? "prep-chat" : "prep-chat prep-chat--floating"}>
+      {pingHost && pingBase && createPortal(
+        <PingControls key={selected} base={pingBase} online={status === "Online"} send={sendPing} notice={notice} />,
+        pingHost)}
       {!visible && latestOrder && latestOrder.id !== seenOrder &&
         <p className="battle-order-alert" role="status">{latestOrder.text}</p>}
       {!inline && <button className="btn-secondary" type="button" aria-expanded={open} onClick={() => {
@@ -142,6 +211,7 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
         <div className="prep-transcript" ref={transcript} role="log" aria-label="Clan messages">
           {messages.length === 0 && <p className="battle-muted">Share your attack plans with your clan.</p>}
           {messages.map((message, index) => <div className="prep-message" key={message.id || index} data-own={message.uid === uid}>
+            {message.type === "ping" && <span className="ping-initial" aria-hidden="true">{message.sender.slice(0, 1)}</span>}
             <strong className={message.type === "event" ? "text-amber-300" : ""}>{message.type === "event" ? message.target ? "Battle orders" : "⚡ War report" : message.sender}</strong>{messageBody(message)}
           </div>)}
         </div>
