@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, Crown, Crosshair, Shield, Swords, RotateCw, Flag, ClipboardList } from "lucide-react";
 import { sounds } from "@/lib/sounds";
+import useClanPresence from "@/hooks/useClanPresence";
 import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
@@ -178,6 +179,7 @@ export default function WarRoomClientView({ warId }) {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [selection, setTargetSelection] = useState(null);
+  const [inspecting, setInspecting] = useState(Boolean(params.get("target") || reportId));
   const [sheet, setSheet] = useState(() => params.get("target") || reportId ? "expanded" : "closed");
   const sheetLauncher = useRef(null);
   const intelRef = useRef(null);
@@ -364,6 +366,9 @@ export default function WarRoomClientView({ warId }) {
     || preferredEnemy
     || war?.problems[0];
   const targetKey = target && baseKey(target, war);
+  const scouting = inspecting && targetKey;
+  const presence = useClanPresence(warId, needsRoster ? user.uid : null, war?.status,
+    scouting ? "scouting" : "online", scouting || null);
   const best = target && bestAttack(target, war);
   useEffect(() => {
     visibleTarget.current = targetKey && !reportId ? { key: targetKey, reportId } : null;
@@ -407,6 +412,7 @@ export default function WarRoomClientView({ warId }) {
   }
 
   function inspectBase(key, focusDesktop = true) {
+    setInspecting(true);
     if (window.matchMedia?.("(max-width: 850px)").matches) {
       if (!intelRef.current?.contains(document.activeElement)) sheetLauncher.current = document.activeElement;
       flushSync(() => {
@@ -421,6 +427,7 @@ export default function WarRoomClientView({ warId }) {
   }
 
   function dismissSheet() {
+    setInspecting(false);
     setSheet("closed");
     const launcher = sheetLauncher.current;
     const fallback = document.querySelector('.battle-node[aria-pressed="true"]');
@@ -485,7 +492,7 @@ export default function WarRoomClientView({ warId }) {
         {side && <dl><div><dt>Allied bases armed</dt><dd>{armed}/{alliedBases.length}</dd></div>
           <div><dt>Targets assigned</dt><dd>{assigned.length}/{enemyBases.length}</dd></div></dl>}
       </section>}
-      {preparing && side && !demo && <ClanBattlePlan war={war} roster={roster ?? []} targets={enemyBases} uid={user?.uid}
+      {preparing && side && !demo && <ClanBattlePlan presence={presence} war={war} roster={roster ?? []} targets={enemyBases} uid={user?.uid}
         offline={Boolean(error)} onSelect={(base) => inspectBase(baseKey(base, war))}
         onRefresh={() => setRevision((value) => value + 1)} />}
       {battling && myTarget && <p className="battle-notice">
@@ -612,7 +619,7 @@ export default function WarRoomClientView({ warId }) {
           <Swords size={16} aria-hidden="true" /> Prepare attack
         </Link> : <button className="btn-primary" type="button" disabled>Prepare attack</button>}
       </section>}
-      {battling && needsRoster && <ClanAttackAvailability war={war} roster={roster} targets={enemyBases}
+      {battling && needsRoster && <ClanAttackAvailability presence={presence} leader={user.clan_role === "leader"} war={war} roster={roster} targets={enemyBases}
         onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
       {canPing && <WarChatHUD key={`${warId}:${side}:${user.uid}`} pingHost={pingHost} onPings={setPings} {...comms} liveOrders onPlanChange={() => syncRef.current?.refresh()} />}
     </div>

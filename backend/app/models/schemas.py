@@ -219,6 +219,14 @@ class WarReadinessRequest(BaseModel):
     ready: bool
 
 
+class ClanPresenceRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    session: str = Field(min_length=1, max_length=64)
+    activity: Literal["online", "scouting", "coding", "leave"]
+    target: str | None = Field(default=None, pattern=r"^[ab]-[1-9]\d{0,4}$")
+    interacted: bool = False
+
+
 class AttackPresenceRequest(BaseModel):
     session: str = Field(min_length=1, max_length=64)
     action: Literal["start", "renew", "leave"]

@@ -80,6 +80,10 @@ export const api = {
   joinViaInvite: (code: string) => request(`/clans/join?code=${encodeURIComponent(code)}`),
 
   // Wars
+  clanPresence: (warId: string, payload: Record<string, unknown>) =>
+    request(`/wars/${encodeURIComponent(warId)}/clan-presence`, {
+      method: "PUT", body: JSON.stringify(payload), keepalive: payload.activity === "leave",
+    }),
   attackPresence: (warId: string, payload: Record<string, unknown>) =>
     request(`/wars/${encodeURIComponent(warId)}/attack-presence`, {
       method: "PUT", body: JSON.stringify(payload), keepalive: payload.action === "leave",

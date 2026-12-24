@@ -460,3 +460,63 @@ for i, n in enumerate(nums):
             self.war_ref.update({"battle_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
             sender.send_json(ping)
             self.assertIn("Battle Day", sender.receive_json()["text"])
+
+    def presence(self, name, activity="online", session="map", **fields):
+        return self.call(name, "PUT", "/clan-presence", json={
+            "activity": activity, "session": session, **fields,
+        })
+
+    def test_presence_priority_idle_expiry_and_reconnect(self):
+        self.war_ref.update({"status": "battle"})
+        with patch("app.services.clan_presence.time") as clock:
+            clock.time.return_value = 100
+            self.presence("mate", "scouting", target="a-1").raise_for_status()
+            self.presence("mate", "coding", "editor", target="b-1").raise_for_status()
+
+            def teammate():
+                rows = self.presence("alpha").json()["members"]
+                return next((row for row in rows if row["uid"] == self.warriors["mate"]), None)
+
+            clock.time.return_value = 110
+            self.presence("mate", "coding", "editor", target="b-1", interacted=True)
+            self.presence("mate", "scouting", target="a-2")
+            self.assertEqual(teammate(), {"uid": self.warriors["mate"], "status": "coding", "target": "b-1",
+                                          "started_at": 100, "expires_at": 140, "idle_at": 200})
+            clock.time.return_value = 115
+            self.presence("mate", "coding", "editor", target="b-2")
+            self.assertEqual(teammate()["started_at"], 115)
+            self.presence("mate", "leave", "editor")
+            self.assertEqual(teammate()["target"], "a-2")
+            for now in range(130, 201, 10):
+                clock.time.return_value = now
+                self.presence("mate", "scouting", target="a-2")
+            self.assertEqual(teammate()["status"], "idle")
+            self.assertNotIn("target", teammate())
+            self.presence("mate", "scouting", target="a-2", interacted=True)
+            self.assertEqual(teammate()["status"], "scouting")
+            self.presence("mate", "coding", "editor", target="b-2")
+            clock.time.return_value = 230
+            self.assertIsNone(teammate())
+            self.presence("mate", "coding", "editor", target="b-2", interacted=True)
+            self.assertEqual(teammate()["started_at"], 230)
+
+    def test_presence_is_private_and_bound_to_current_phase_and_membership(self):
+        self.assertEqual(self.presence("outsider").status_code, 403)
+        self.assertEqual(self.presence("mate", "coding", target="b-1").status_code, 409)
+        self.assertEqual(self.presence("mate", "scouting", target="b-99").status_code, 422)
+        self.assertEqual(self.presence("mate", draft="private").status_code, 422)
+        self.presence("mate", "scouting", target="b-1").raise_for_status()
+        self.assertEqual(len(self.presence("alpha").json()["members"]), 2)
+        self.assertEqual(len(self.presence("beta").json()["members"]), 1)
+        for suffix in ("", "/broadcast"):
+            self.assertNotIn("scouting", self.client.get(self.url + suffix).text)
+        self.war_ref.update({"status": "battle"})
+        self.assertEqual(len(self.presence("alpha").json()["members"]), 1)
+        self.assertEqual(self.presence("mate", "coding", target="a-1").status_code, 409)
+        self.presence("mate", "coding", target="b-1").raise_for_status()
+        self.assertEqual(self.call("beta").json()["active_attacks"], [])
+        get_db().collection("clans").document(self.war["clan_a_id"]).update({"member_uids": [self.warriors["alpha"]]})
+        self.assertEqual(self.presence("mate").status_code, 403)
+        self.assertEqual(len(self.presence("alpha").json()["members"]), 1)
+        self.war_ref.update({"status": "ended"})
+        self.assertEqual(self.presence("alpha").status_code, 409)

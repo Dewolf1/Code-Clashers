@@ -10,6 +10,7 @@ import ChallengeBrief from "@/components/ChallengeBrief";
 import PracticeWorkspace from "@/components/PracticeWorkspace";
 import { activeAttackers, attacksLeft, baseKey, battleMapUrl, battleSide, bestAttack, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 import { watchWarSnapshot } from "@/lib/war-sync";
+import useClanPresence from "@/hooks/useClanPresence";
 import { api } from "@/lib/api";
 
 function useAttackPresence(warId, slot, uid, used, enabled) {
@@ -180,6 +181,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
   const ended = war?.status === "ended" || Date.parse(war?.battle_end) <= now;
   const canAttack = Boolean(war && player && eligible(war, player, target) && !ended && !battleError && problem && !report);
   const used = (war?.attacks_per_member ?? 2) - remaining;
+  useClanPresence(warId, canAttack && !submissionResult ? player.uid : null, war?.status, "coding", targetKey);
   useAttackPresence(warId, target?.slot_position, player?.uid, used, canAttack && !submissionResult);
 
   async function handleSubmit({ code, language, telemetry }) {

@@ -5,9 +5,10 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Activity, Binoculars, Clock3, Film, Flag, Shield, Snowflake, Sparkles, Swords, Trophy, Zap } from "lucide-react";
 import { efficiency, Opportunities, PersonalPerformance, WarHighlights } from "./WarPerformance";
+import ClanPresence, { activityFor, useRosterClock } from "./ClanPresence";
 import StarRating from "./StarRating";
 import { api } from "@/lib/api";
-import { attacksLeft, battleActivity, baseKey, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { attacksLeft, battleActivity, baseKey, replayUrl, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
 const SPELL_ICONS = { recon: Binoculars, time_warp: Clock3, rage: Zap, freeze: Snowflake, defensive_wall: Shield };
 const MEDALS = ["a", "b"];
@@ -70,30 +71,54 @@ export function BattleSpells({ war, base, clanId, officer, offline, onRefresh })
   );
 }
 
-export function ClanAttackAvailability({ war, roster, targets, onSelect, onRetry }) {
-  const available = (roster ?? [])
-    .map((member) => ({ ...member, remaining: attacksLeft(war, member.uid) }))
-    .filter((member) => member.remaining > 0);
-  const total = available.reduce((sum, member) => sum + member.remaining, 0);
+export function ClanAttackAvailability({ war, roster, targets, onSelect, onRetry, leader, presence }) {
+  const [availableOnly, setAvailableOnly] = useState(false);
+  const now = useRosterClock(presence);
+  const members = (roster ?? []).map(member => ({
+    ...member, remaining: attacksLeft(war, member.uid), row: activityFor(presence, member.uid, now),
+    attacking: war.active_attacks?.find(hit => hit.attacker_uid === member.uid && hit.expires_at > now),
+  }));
+  const remaining = members.filter(member => member.remaining > 0);
+  const total = remaining.reduce((sum, member) => sum + member.remaining, 0);
+  const available = remaining.filter(member => !member.attacking && ["online", "scouting"].includes(member.row.status));
+  const filtered = leader && availableOnly;
+  const spent = members.filter(member => !member.remaining);
+
+  function warrior(member) {
+    const assigned = targets.filter(base => base.assigned_warrior_uid === member.uid);
+    const reserved = targets.filter(base => reservationAt(base, now * 1000)?.uid === member.uid);
+    return <li key={member.uid}>
+      <strong>{member.name}</strong>
+      <ClanPresence war={war} row={member.row} now={now} />
+      <span>{member.remaining} {member.remaining === 1 ? "attack" : "attacks"} left</span>
+      {member.attacking && <span className="clan-attacking">Attacking · Base {member.attacking.target_position}</span>}
+      {reserved.map(base => <button key={`reserved-${base.slot_position}`} type="button" onClick={() => onSelect(base)}>
+        Reserved · Base {base.slot_position}
+      </button>)}
+      {assigned.length ? assigned.map(base => <button key={base.slot_position} type="button" onClick={() => onSelect(base)}>
+        Base {base.slot_position} · {base.title}
+      </button>) : <span className="battle-muted">No assigned target</span>}
+    </li>;
+  }
 
   return <section className="prep-orders prep-plan" aria-labelledby="clan-attacks-title">
     <header>
       <h2 id="clan-attacks-title">Clan attacks remaining</h2>
       {Boolean(roster?.length) && <strong>{total} {total === 1 ? "attack" : "attacks"} left</strong>}
     </header>
+    {leader && Boolean(roster?.length) && <button type="button" className="btn-secondary presence-filter"
+      aria-pressed={availableOnly} onClick={() => setAvailableOnly(!availableOnly)}>
+      Available warriors · {available.length}
+    </button>}
     {roster === null ? <p role="status">Loading clan roster…</p>
       : !roster.length ? <p role="status">Clan roster unavailable. <button type="button" onClick={onRetry}>Retry</button></p>
-      : !available.length ? <p className="battle-muted">Every warrior has used their attacks.</p>
-      : <ul className="prep-plan__targets">{available.map((member) => {
-        const assigned = targets.filter((base) => base.assigned_warrior_uid === member.uid);
-        return <li key={member.uid}>
-          <strong>{member.name}</strong>
-          <span>{member.remaining} {member.remaining === 1 ? "attack" : "attacks"} left</span>
-          {assigned.length ? assigned.map((base) => <button key={base.slot_position} type="button" onClick={() => onSelect(base)}>
-            Base {base.slot_position} · {base.title}
-          </button>) : <span className="battle-muted">No assigned target</span>}
-        </li>;
-      })}</ul>}
+      : !remaining.length ? <p className="battle-muted">Every warrior has used their attacks.</p>
+      : filtered && !available.length ? <p className="battle-muted">No warriors available right now.</p>
+      : <ul className="prep-plan__targets">{(filtered ? available : remaining).map(warrior)}</ul>}
+    {presence && !filtered && spent.length > 0 && <details className="clan-presence-list">
+      <summary>All attacks used · {spent.length}</summary>
+      <ul className="prep-plan__targets">{spent.map(warrior)}</ul>
+    </details>}
   </section>;
 }
 
