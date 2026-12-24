@@ -24,6 +24,7 @@ from app.models.schemas import (
     DefenseTrapCreate,
     DemoResetResponse,
     TargetTagRequest,
+    TargetPlanRequest,
     Tournament,
     TournamentBracketSlot,
     WarReadinessRequest,
@@ -101,11 +102,12 @@ class WarConnectionManager:
 
     async def broadcast(self, war_id: str, message: dict):
         """Broadcast to all connected WebSocket clients in a war room."""
-        # Store in ring buffer
-        history = self._history.setdefault(war_id, [])
-        history.append(message)
-        if len(history) > 50:
-            self._history[war_id] = history[-50:]
+        # Invalidation signals have no transcript and reconnects fetch a fresh snapshot.
+        if message.get("type") != "plan_changed":
+            history = self._history.setdefault(war_id, [])
+            history.append(message)
+            if len(history) > 50:
+                self._history[war_id] = history[-50:]
 
         dead = []
         for ws in list(self._rooms.get(war_id, [])):
@@ -596,6 +598,7 @@ def _read_war(war_id: str, uid: str | None = None):
                     updated_data["clan_ratings"][clan] = rating
             for row in rows:
                 row["rating"] = _archived_rating(db, "users", row["uid"], war_id)
+    _expire_reservations(updated_data)
     updated_data["active_attacks"] = _live_attacks(updated_data)
     view = WarResponse(**{**updated_data, "trap_capacity": TRAP_CAPACITY,
                           "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
@@ -618,9 +621,13 @@ def _read_war(war_id: str, uid: str | None = None):
         if base.assigned_to_clan != clan_id:
             base.defense_traps = []
         if base.assigned_to_clan == clan_id or not clan_id:
+            base.plan_version = base.assignment_status = base.reservation = None
             base.battle_order = None
             base.assigned_warrior_uid = None
             base.tag = None
+        elif view.status == WarStatus.BATTLE:
+            if base.assigned_warrior_uid and not base.assignment_status:
+                base.assignment_status = "pending"
     view.spells = [spell for spell in view.spells if spell.cast_by_clan == clan_id or spell.spell_type != "recon"]
     return view
 
@@ -723,6 +730,7 @@ def _update_war_tactics(war_id, uid, action):
         if not clan:
             raise HTTPException(403, "Only participating clan members can plan this war")
         war, _ = war_engine.update_war_lifecycle(war)
+        _expire_reservations(war)
         result = action(war, clan, role, members, db)
         save(war)
         return result
@@ -754,6 +762,69 @@ def _live_attacks(war):
     return [entry for entry in war.get("active_attacks", []) if entry["expires_at"] > now]
 
 
+def _expire_reservations(war):
+    now = time.time()
+    spent = Counter(hit["attacker_uid"] for hit in war.get("attacks", []))
+    for base in war.get("problems", []):
+        claim = base.get("reservation")
+        if claim and (war["status"] != WarStatus.BATTLE or claim["expires_at"] <= now
+                      or spent[claim["uid"]] >= settings.MAX_ATTACKS_PER_MEMBER):
+            base.pop("reservation")
+
+
+@router.put("/{war_id}/target-plan")
+async def target_plan(war_id: str, payload: TargetPlanRequest, current_user: dict = Depends(get_current_user)):
+    uid = current_user["uid"]
+
+    def update(war, clan, _role, members, db):
+        if war["status"] != WarStatus.BATTLE or war_id == "demo_war":
+            raise HTTPException(409, "Planning requires an active clan battle")
+        base = _tactical_base(war, clan, payload.slot_position, enemy=True)
+        if base["assigned_to_clan"] != payload.territory:
+            raise HTTPException(403, "Choose an enemy base")
+        if payload.version != base.get("plan_version", 0):
+            raise HTTPException(409, "Target changed. Check the latest plan.")
+        claim = base.get("reservation")
+        assigned = base.get("assigned_warrior_uid")
+        message = {"type": "plan_changed"}
+        if payload.action == "reserve":
+            if assigned or claim or any(entry["attacker_clan_id"] == clan and
+                                        entry["target_position"] == payload.slot_position
+                                        for entry in _live_attacks(war)):
+                raise HTTPException(409, "This base is already claimed or under attack")
+            if sum(hit["attacker_uid"] == uid for hit in war.get("attacks", [])) >= settings.MAX_ATTACKS_PER_MEMBER:
+                raise HTTPException(409, "No attacks remaining")
+            profile = db.collection("users").document(uid).get().to_dict() or {}
+            base["reservation"] = {"uid": uid, "name": profile.get("username") or uid,
+                                   "expires_at": time.time() + 300}
+        elif payload.action == "release":
+            if not claim or claim["uid"] != uid:
+                raise HTTPException(403, "Only the current owner can release this target")
+            base.pop("reservation")
+        else:
+            if assigned != uid:
+                raise HTTPException(403, "Only the assigned warrior can respond")
+            if base.get("assignment_status") == "accepted":
+                raise HTTPException(409, "Assignment already answered")
+            response = "accepted" if payload.action == "accept" else "declined"
+            base["assignment_status"] = response
+            name = base.get("tag") or uid
+            if response == "declined":
+                base["assigned_warrior_uid"] = base["tag"] = None
+            side = "b" if clan == war["clan_a_id"] else "a"
+            team = db.collection("clans").document(clan).get().to_dict() or {}
+            leader = team.get("leader_uid")
+            message = {"type": "event", "id": uuid.uuid4().hex, "ts": time.time(),
+                       "target": f"{side}-{payload.slot_position}", "affected": [leader] if leader else [],
+                       "text": f"Base {payload.slot_position} · {name} {response} the assignment"}
+        base["plan_version"] = payload.version + 1
+        return clan, message
+
+    clan, message = _update_war_tactics(war_id, uid, update)
+    await clan_chat.push_event(f"{war_id}:{clan}", message)
+    return {"success": True}
+
+
 @router.put("/{war_id}/attack-presence")
 async def attack_presence(war_id: str, payload: AttackPresenceRequest, current_user: dict = Depends(get_current_user)):
     uid = current_user["uid"]
@@ -771,13 +842,16 @@ async def attack_presence(war_id: str, payload: AttackPresenceRequest, current_u
         used = sum(item["attacker_uid"] == uid for item in war.get("attacks", []))
         if war["status"] != WarStatus.BATTLE or used != payload.attempts_used or used >= settings.MAX_ATTACKS_PER_MEMBER:
             raise HTTPException(409, "Attack availability changed")
-        _tactical_base(war, clan, payload.target_slot, enemy=True)
+        base = _tactical_base(war, clan, payload.target_slot, enemy=True)
         now = time.time()
         if payload.action == "renew":
             current["expires_at"] = now + 45
             war["active_attacks"].append(current)
             return False
         profile = db.collection("users").document(uid).get().to_dict() or {}
+        if (base.get("reservation") or {}).get("uid") == uid:
+            base.pop("reservation")
+            base["plan_version"] += 1
         war["active_attacks"].append({
             "session": payload.session, "attacker_uid": uid, "attacker_clan_id": clan,
             "attacker_name": profile.get("username") or uid, "target_position": payload.target_slot,
@@ -863,6 +937,9 @@ async def tag_target_slot(
         old_name = base.get("tag")
         if previous != assignee:
             player = (db.collection("users").document(assignee).get().to_dict() or {}) if assignee else {}
+            base.pop("reservation", None)
+            base["plan_version"] = base.get("plan_version", 0) + 1
+            base["assignment_status"] = "pending" if assignee else None
             base["assigned_warrior_uid"] = assignee
             base["tag"] = player.get("username") or assignee
             if not battle:

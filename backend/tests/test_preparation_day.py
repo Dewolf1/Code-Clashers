@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -21,7 +23,7 @@ class TestPreparationDay(unittest.TestCase):
         sides = []
         for team, names in (("alpha", ("alpha", "mate")), ("beta", ("beta",))):
             clan = {
-                "clan_id": f"clan_{team}_{self.suffix}", "name": team.title(),
+                "clan_id": f"clan_{team}_{self.suffix}", "name": team.title(), "leader_uid": self.warriors[team],
                 "member_uids": [self.warriors[name] for name in names],
             }
             db.collection("clans").document(clan["clan_id"]).set(clan)
@@ -48,6 +50,87 @@ class TestPreparationDay(unittest.TestCase):
         war = self.call(name).json()
         return next(base for base in war["problems"]
                     if base["slot_position"] == 1 and base["assigned_to_clan"] == war[f"clan_{side}_id"])
+
+    def plan(self, name, action, version=0):
+        return self.call(name, "PUT", "/target-plan", json={
+            "territory": self.war["clan_b_id"], "slot_position": 1, "action": action, "version": version,
+        })
+
+    def test_private_reservation_race_expiry_and_handoff(self):
+        self.assertEqual(self.plan("mate", "reserve").status_code, 409)
+        self.war_ref.update({"preparation_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
+        self.call("alpha").raise_for_status()
+        with patch("app.routers.wars.time.time", return_value=1000) as clock:
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(lambda name: self.plan(name, "reserve").status_code, ("alpha", "mate")))
+            self.assertEqual(sorted(results), [200, 409])
+            owner, other = ("alpha", "mate") if results[0] == 200 else ("mate", "alpha")
+            self.assertEqual(self.plan(other, "release", 1).status_code, 403)
+            for name in ("beta", "outsider"):
+                self.assertIsNone(self.base(name, "b")["reservation"])
+                self.assertEqual(self.plan(name, "release", 1).status_code, 403)
+            clock.return_value = 1299
+            self.assertEqual(self.plan(owner, "reserve").status_code, 409)
+            self.assertEqual(self.base(other, "b")["reservation"]["expires_at"], 1300)
+            clock.return_value = 1300
+            self.assertIsNone(self.base(other, "b")["reservation"])
+            self.plan(owner, "reserve", 1).raise_for_status()
+            self.assertEqual(self.plan(owner, "release", 1).status_code, 409)
+            self.plan(owner, "release", 2).raise_for_status()
+            self.plan(owner, "reserve", 3).raise_for_status()
+            self.call(owner, "PUT", "/attack-presence", json={
+                "session": "attack", "action": "start", "attempts_used": 0, "target_slot": 1,
+            }).raise_for_status()
+            self.assertIsNone(self.base(other, "b")["reservation"])
+            self.assertEqual(self.plan(other, "reserve", 5).status_code, 409)
+            self.assertEqual(self.call(owner).json()["attacks"], [])
+
+    def test_exhausted_warrior_and_phase_end_release_claims(self):
+        elapsed = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        self.war_ref.update({"preparation_end": elapsed})
+        self.plan("mate", "reserve").raise_for_status()
+        hit = {"attacker_uid": self.warriors["mate"], "attacker_clan_id": self.war["clan_a_id"],
+               "problem_id": "prob_two_sum", "target_position": 2, "stars_earned": 0, "destruction_pct": 0}
+        self.war_ref.update({"attacks": [hit, hit]})
+        self.assertIsNone(self.base("alpha", "b")["reservation"])
+        self.assertEqual(self.plan("mate", "reserve", 1).status_code, 409)
+        self.plan("alpha", "reserve", 1).raise_for_status()
+        self.war_ref.update({"battle_end": elapsed})
+        self.assertIsNone(self.base("mate", "b")["reservation"])
+        self.assertEqual(self.plan("alpha", "reserve", 2).status_code, 409)
+
+    def test_assignment_replies_are_private_and_versioned(self):
+        self.war_ref.update({"preparation_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
+        self.plan("alpha", "reserve").raise_for_status()
+
+        def assign(name):
+            self.call("alpha", "POST", "/tag-target", json={
+                "slot_position": 1, "assigned_to": self.warriors[name],
+            }).raise_for_status()
+
+        assign("mate")
+        self.assertIsNone(self.base("alpha", "b")["reservation"])
+        self.assertEqual(self.plan("alpha", "reserve", 2).status_code, 409)
+        self.assertEqual(self.plan("alpha", "accept", 2).status_code, 403)
+        with self.client.websocket_connect(self.url + "/clan-comms") as leader:
+            leader.send_json({"token": self.warriors["alpha"]})
+            self.assertIn("Mate assigned", leader.receive_json()["text"])
+            self.assertEqual(leader.receive_json()["type"], "connected")
+            self.plan("mate", "accept", 2).raise_for_status()
+            notice = leader.receive_json()
+            self.assertEqual(notice["affected"], [self.warriors["alpha"]])
+            self.assertIn("Mate accepted", notice["text"])
+            self.assertEqual(self.plan("mate", "accept", 2).status_code, 409)
+            self.assertEqual(self.base("alpha", "b")["assignment_status"], "accepted")
+            self.assertIsNone(self.base("beta", "b")["assignment_status"])
+            assign("alpha")
+            self.assertIn("Alpha assigned", leader.receive_json()["text"])
+        assign("mate")
+        self.assertEqual(self.base("mate", "b")["assignment_status"], "pending")
+        self.assertEqual(self.plan("mate", "decline", 2).status_code, 409)
+        self.plan("mate", "decline", 5).raise_for_status()
+        self.assertIsNone(self.base("alpha", "b")["assigned_warrior_uid"])
+        self.plan("alpha", "reserve", 6).raise_for_status()
 
     def test_attack_presence_is_scoped_renewable_and_expires(self):
         def pulse(name, action="start", session="one", slot=1):

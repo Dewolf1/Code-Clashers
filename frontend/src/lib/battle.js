@@ -11,6 +11,14 @@ export function baseKey(base, war) {
   return `${base.assigned_to_clan === war.clan_a_id ? "a" : "b"}-${base.slot_position}`;
 }
 
+export function reservationAt(base, now) {
+  const claim = base?.reservation;
+  if (!claim || claim.expires_at * 1000 <= now) return null;
+  const left = Math.ceil(claim.expires_at - now / 1000);
+  const timer = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  return { ...claim, label: `Reserved by ${claim.name} · ${timer}` };
+}
+
 export function activeAttackers(war, base, now) {
   if (war?.status !== "battle" || !base) return [];
   const clan = opposingClan(war, base.assigned_to_clan);
@@ -41,6 +49,8 @@ export function recommendTargets(war, user, now) {
     if (base.assigned_to_clan !== war[`clan_${enemy}_id`] || base.battle_order === "Hold") continue;
     const mine = base.assigned_warrior_uid === user.uid;
     if (base.assigned_warrior_uid && !mine) continue;
+    const claim = reservationAt(base, now);
+    if (claim && claim.uid !== user.uid) continue;
     if (activeAttackers(war, base, now).some((attack) => attack.attacker_uid !== user.uid)) continue;
 
     const earned = bestAttack(base, war)?.stars_earned ?? 0;
@@ -62,7 +72,7 @@ export function recommendTargets(war, user, now) {
 
     options.push({
       base, available, reason,
-      assignment: mine ? 2 : base.battle_order === "Priority" ? 1 : 0,
+      assignment: mine || claim ? 2 : base.battle_order === "Priority" ? 1 : 0,
       swing: canLead ? 2 : canTie ? 1 : 0,
       difficulty: difficultyRank[base.difficulty] ?? 1,
     });

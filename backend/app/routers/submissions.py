@@ -689,7 +689,14 @@ async def submit_code(
             scores = war_engine.compute_war_stars_and_destruction(war)
             attack_entry["war_stars_added"] = scores[score_key] - previous[score_key]
             active = [entry for entry in war.get("active_attacks", []) if entry["attacker_uid"] != uid]
-            save(war_ref, {**scores, "attacks": war["attacks"], "active_attacks": active})
+            exhausted = sum(hit["attacker_uid"] == uid for hit in war["attacks"]) >= settings.MAX_ATTACKS_PER_MEMBER
+            for base in war["problems"]:
+                claim = base.get("reservation")
+                if claim and (base == target or (exhausted and claim["uid"] == uid)):
+                    base.pop("reservation")
+                    base["plan_version"] += 1
+            save(war_ref, {**scores, "attacks": war["attacks"], "active_attacks": active,
+                           "problems": war["problems"]})
 
         participants = []
         if payload.duel_id:

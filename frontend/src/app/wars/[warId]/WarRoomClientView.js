@@ -9,7 +9,7 @@ import { sounds } from "@/lib/sounds";
 import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
-import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets } from "@/lib/battle";
+import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets, reservationAt } from "@/lib/battle";
 import CommandDashboard from "@/components/CommandDashboard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
@@ -67,6 +67,44 @@ function BattleOrders({ warId, target, roster, offline, onRefresh }) {
     </button>
     {error && <p role="alert">{error}</p>}
   </form>;
+}
+
+function TargetPlan({ warId, target, claim, user, available, offline, onRefresh }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function update(action) {
+    setSaving(true);
+    setError("");
+    try {
+      await api.updateTargetPlan(warId, {
+        territory: target.assigned_to_clan, slot_position: target.slot_position,
+        version: target.plan_version ?? 0, action,
+      });
+    } catch (err) {
+      setError(err.message || "Could not update this target.");
+    } finally {
+      await onRefresh();
+      setSaving(false);
+    }
+  }
+
+  const mine = target.assigned_warrior_uid === user.uid;
+  const pending = mine && target.assignment_status === "pending";
+  const open = !target.assigned_warrior_uid && !claim && available;
+  if (!claim && !target.assignment_status && !open && !error) return null;
+  return <section className="target-plan" aria-label="Target plan">
+    {target.assignment_status && <strong>Assignment {target.assignment_status}</strong>}
+    {claim && <strong>{claim.label}</strong>}
+    <fieldset disabled={offline || saving}>
+      {open && <button type="button" onClick={() => update("reserve")}>Reserve for 5 min</button>}
+      {claim?.uid === user.uid && <button type="button" onClick={() => update("release")}>Release reservation</button>}
+      {pending && <>
+        <button type="button" onClick={() => update("accept")}>Accept assignment</button>
+        <button type="button" onClick={() => update("decline")}>Decline</button>
+      </>}
+    </fieldset>
+    {error && <p role="alert">{error}</p>}
+  </section>;
 }
 
 function TargetSuggestions({ war, user, now, remaining, onInspect }) {
@@ -244,7 +282,7 @@ export default function WarRoomClientView({ warId }) {
   const preparing = war?.status === "preparation";
   const battling = war?.status === "battle";
   const ended = war?.status === "ended";
-  const tracking = battling && war.active_attacks?.length > 0;
+  const tracking = battling && (war.active_attacks?.length > 0 || war.problems.some((base) => base.reservation));
   useEffect(() => {
     if (!tracking) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -342,9 +380,11 @@ export default function WarRoomClientView({ warId }) {
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
   const canAttack = user && enemyTarget && remaining > 0 && war.status === "battle" && !error;
   const showMobileAttackBar = Boolean(battling && side && user && target);
-  const teammates = activeAttackers(war, target, now).filter((entry) => entry.attacker_uid !== user?.uid);
+  const claim = battling && enemyTarget && reservationAt(target, now);
+  const attackers = activeAttackers(war, target, now);
+  const teammates = attackers.filter((entry) => entry.attacker_uid !== user?.uid);
   const warning = canAttack && teammates.length
-    ? `Already attacking · ${teammates.map((entry) => entry.attacker_name).join(", ")}` : "";
+    ? `Already attacking · ${teammates.map((entry) => entry.attacker_name).join(", ")}` : canAttack && claim && claim.uid !== user.uid ? `Reserved by ${claim.name}` : "";
   function checkTarget(event) {
     if (warning && !window.confirm(`${warning}. Prepare an attack anyway?`)) event.preventDefault();
   }
@@ -423,7 +463,7 @@ export default function WarRoomClientView({ warId }) {
         </div>
       </section>}
       {battling && side && user && <details className="command-drawer"><summary>Command dashboard</summary>
-        <CommandDashboard war={war} side={side} user={user}
+        <CommandDashboard now={now} war={war} side={side} user={user}
         roster={roster} onInspect={inspectBase} /></details>}
       {battling && impact?.leader && <div key={impact.id} role="status" className="battle-lead" data-side={impact.leader}>
         <Crown size={28} aria-hidden="true" />
@@ -527,6 +567,10 @@ export default function WarRoomClientView({ warId }) {
                   warId={warId} target={target} roster={roster} offline={Boolean(error)}
                   onRefresh={() => setRevision((value) => value + 1)} />}
               {enemyTarget && target.tag && <p className="prep-feedback">Assigned to {target.tag}</p>}
+              {battling && enemyTarget && !demo && user &&
+                <TargetPlan key={`plan-${targetKey}-${target.plan_version ?? 0}`} warId={warId} target={target} claim={claim} user={user}
+                  available={remaining > 0 && !attackers.length} offline={Boolean(error)}
+                  onRefresh={() => syncRef.current?.refresh()} />}
               {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
               {warning && <p className="battle-notice" role="status">{warning}</p>}
               {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
@@ -564,7 +608,7 @@ export default function WarRoomClientView({ warId }) {
       </section>}
       {battling && needsRoster && <ClanAttackAvailability war={war} roster={roster} targets={enemyBases}
         onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
-      {battling && side && !demo && user && <WarChatHUD key={user.uid} {...comms} liveOrders />}
+      {battling && side && !demo && user && <WarChatHUD key={user.uid} {...comms} liveOrders onPlanChange={() => syncRef.current?.refresh()} />}
     </div>
   );
 }
