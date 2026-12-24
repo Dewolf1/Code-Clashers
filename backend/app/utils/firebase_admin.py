@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
+from threading import RLock
 from typing import Any
 
 from app.config import settings
@@ -25,7 +27,7 @@ class MockFirestoreDoc:
         return self._data is not None
 
     def to_dict(self) -> dict | None:
-        return self._data.copy() if self._data is not None else None
+        return deepcopy(self._data)
 
     def set(self, data: dict, merge: bool = False):
         if merge and self._data:
@@ -35,12 +37,14 @@ class MockFirestoreDoc:
         self._collection._store[self.id] = self._data
 
     def update(self, data: dict):
+        self.get()
         if self._data is None:
             self._data = {}
         self._data.update(data)
         self._collection._store[self.id] = self._data
 
     def get(self):
+        self._data = self._collection._store.get(self.id)
         return self
 
     def delete(self):
@@ -94,10 +98,11 @@ class MockFirestoreClient:
 
     def __init__(self):
         self._store: dict[str, dict[str, dict]] = {}
+        self._lock = RLock()
 
     def atomic(self, operation):
-        # In-memory handlers execute synchronously on the development event loop.
-        return operation()
+        with self._lock:
+            return operation()
 
     def collection(self, name: str) -> MockFirestoreCollection:
         return MockFirestoreCollection(name, self._store)

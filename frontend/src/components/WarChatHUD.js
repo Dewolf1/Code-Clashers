@@ -6,7 +6,9 @@ import { MessageSquare, Send } from "lucide-react";
 
 const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/^http/, "ws");
 
-export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect }) {
+export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange }) {
+  const refreshPlan = useRef(onPlanChange);
+  useEffect(() => { refreshPlan.current = onPlanChange; }, [onPlanChange]);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
@@ -53,12 +55,16 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
         if (!message || typeof message !== "object" || Array.isArray(message)) return;
 
         if (message.type === "connected") {
+          refreshPlan.current?.();
           setStatus("Online");
           attempts = 0;
+        } else if (message.type === "plan_changed") {
+          refreshPlan.current?.();
         } else if (message.type === "chat" || message.type === "event") {
           if (typeof message.text !== "string" || !message.text.trim()) return;
           if (message.type === "chat" && typeof message.sender !== "string") return;
           if (message.id !== undefined && typeof message.id !== "string") return;
+          if (message.type === "event" && message.target) refreshPlan.current?.();
           setMessages((current) => message.id && current.some((item) => item.id === message.id)
             ? current : [...current.slice(-49), message]);
         }

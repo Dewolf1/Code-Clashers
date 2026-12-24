@@ -405,3 +405,25 @@
   .battle-sheet-controls button { min-height: 44px; text-align: start; color: var(--battle-gold); }
   .battle-mobile-attack__target { text-align: start; min-height: 44px; }
 }
+
+.target-plan {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  color: var(--battle-gold);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.target-plan fieldset { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.target-plan fieldset:empty { display: none; }
+.target-plan button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: #30241b;
+  border: 1px solid #805e3e;
+  border-radius: 7px;
+}
+.target-plan button:hover { border-color: var(--battle-gold); }
+.target-plan button:disabled { opacity: .55; }

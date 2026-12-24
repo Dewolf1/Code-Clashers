@@ -1,6 +1,6 @@
 import { Shield } from "lucide-react";
 import StarRating from "./StarRating";
-import { activeAttackers, baseKey, bestAttack, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { activeAttackers, baseKey, bestAttack, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
 export function matchesTacticalFilter(base, war, { filter, side, playerSide, playerUid }) {
   if (filter === "stars") {
@@ -45,7 +45,9 @@ export default function BattleTerritory({ war, now, impact, side, playerSide, vi
             .filter((spell) => spell.spell_type !== "recon")
             .map((spell) => WAR_SPELLS[spell.spell_type]?.name)
             .filter(Boolean) : [];
-          const assignment = playerSide && side !== playerSide ? base.tag : null;
+          const enemy = playerSide && side !== playerSide;
+          const assignment = enemy && base.tag;
+          const claim = enemy && intel && reservationAt(base, now);
           const attackers = intel ? activeAttackers(war, base, now) : [];
           const details = intel ? [
             `${stars} earned · ${3 - stars} available`,
@@ -55,6 +57,8 @@ export default function BattleTerritory({ war, now, impact, side, playerSide, vi
             }),
             playerSide && side !== playerSide && base.battle_order,
             assignment && `Assigned to ${assignment}`,
+            enemy && base.assignment_status && `Assignment ${base.assignment_status}`,
+            claim?.label,
             ...spellNames,
             destruction != null && destruction < 100 && `${destruction}% destruction · Tiebreak room`,
           ].filter(Boolean) : [];

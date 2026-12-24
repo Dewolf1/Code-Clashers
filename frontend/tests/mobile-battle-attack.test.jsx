@@ -563,3 +563,40 @@ it("preserves mobile inspection across reconnects and returns focus after dismis
     vi.unstubAllGlobals();
   }
 });
+
+it("refreshes contested reservations and only offers replies to the current assignee", async () => {
+  const base = { assigned_to_clan: "river", slot_position: 1, title: "Signal Hill", defense_traps: [] };
+  const war = {
+    war_id: "winter", status: "battle", clan_a_id: "ember", clan_b_id: "river",
+    clan_a_name: "Ember", clan_b_name: "River", attacks: [], spells: [], problems: [base],
+  };
+  vi.spyOn(api, "getMe").mockResolvedValue({ uid: "ash", clan_id: "ember" });
+  vi.spyOn(api, "warEvents").mockReturnValue({ close: vi.fn() });
+  const load = vi.spyOn(api, "getWar").mockResolvedValue(war);
+  const update = vi.spyOn(api, "updateTargetPlan").mockRejectedValueOnce(new Error("Target changed"));
+  render(<WarRoom warId="winter" />);
+  const reserve = await screen.findByRole("button", { name: "Reserve for 5 min" });
+  const reservation = { uid: "mate", name: "Mate", expires_at: Date.now() / 1000 + 300 };
+  load.mockResolvedValue({ ...war, problems: [{ ...base, reservation, plan_version: 1 }] });
+  fireEvent.click(reserve);
+  expect(update).toHaveBeenCalledWith("winter", {
+    action: "reserve", territory: "river", slot_position: 1, version: 0,
+  });
+  await screen.findByRole("button", { name: /Base 1, Signal Hill.*Reserved by Mate/ });
+  const plan = within(screen.getByRole("region", { name: "Target plan" }));
+  plan.getByText(/Reserved by Mate · \d:\d\d/);
+  expect(plan.queryByRole("button", { name: "Release reservation" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Recommended targets" })).toBeNull();
+  const assigned = { ...base, tag: "Ash", assigned_warrior_uid: "ash", assignment_status: "pending", plan_version: 2 };
+  load.mockResolvedValue({ ...war, problems: [assigned] });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
+  const accept = await screen.findByRole("button", { name: "Accept assignment" });
+  update.mockResolvedValue({ success: true });
+  load.mockResolvedValue({ ...war, problems: [{ ...assigned, assignment_status: "accepted", plan_version: 3 }] });
+  fireEvent.click(accept);
+  expect(update).toHaveBeenLastCalledWith("winter", {
+    action: "accept", territory: "river", slot_position: 1, version: 2,
+  });
+  await screen.findByRole("button", { name: /Signal Hill.*Assignment accepted/ });
+  expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
+});

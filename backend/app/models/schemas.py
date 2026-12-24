@@ -140,7 +140,23 @@ class DefenseTrapCreate(BaseModel):
 BattleOrder = Literal["Priority", "Hold", "Cleanup"]
 
 
+class TargetReservation(BaseModel):
+    uid: str
+    name: str
+    expires_at: float
+
+
+class TargetPlanRequest(BaseModel):
+    territory: str
+    slot_position: int = Field(ge=1)
+    version: int = Field(ge=0)
+    action: Literal["reserve", "release", "accept", "decline"]
+
+
 class WarProblem(BaseModel):
+    plan_version: int | None = None
+    reservation: TargetReservation | None = None
+    assignment_status: Literal["pending", "accepted", "declined"] | None = None
     battle_order: BattleOrder | None = None
     problem_id: str
     title: str = ""

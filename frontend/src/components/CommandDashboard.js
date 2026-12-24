@@ -1,5 +1,5 @@
 import { Crosshair, Flag } from "lucide-react";
-import { attacksLeft, baseKey, bestAttack } from "@/lib/battle";
+import { attacksLeft, baseKey, bestAttack, reservationAt } from "@/lib/battle";
 
 function clanOutlook(war, side, unused) {
   const enemy = side === "a" ? "b" : "a";
@@ -43,14 +43,14 @@ function objective(ours, rival) {
   return `Earn ${lead} more ${lead === 1 ? "star" : "stars"} to lead. ${tie} ${tiebreak}`;
 }
 
-export default function CommandDashboard({ war, side, user, roster, onInspect }) {
+export default function CommandDashboard({ war, side, user, roster, now, onInspect }) {
   const enemy = side === "a" ? "b" : "a";
   const demo = war.war_id === "demo_war";
   const unused = demo ? attacksLeft(war, user.uid) : war.unused_attacks?.[war[`clan_${side}_id`]]
     ?? (roster?.length ? roster.reduce((sum, member) => sum + attacksLeft(war, member.uid), 0) : null);
   const ours = clanOutlook(war, side, unused);
   const rival = clanOutlook(war, enemy, war.unused_attacks?.[war[`clan_${enemy}_id`]]);
-  const open = ours.targets.filter(({ base }) => !base.assigned_warrior_uid && !base.tag);
+  const open = ours.targets.filter(({ base }) => !base.assigned_warrior_uid && !base.tag && !reservationAt(base, now));
 
   return <section className="war-command" aria-label="Command dashboard">
     <div className="war-command__goal">
