@@ -419,3 +419,44 @@ for i, n in enumerate(nums):
                       "planning_members", "plan_version", "ready_warriors", "revealed_data", "tag"):
             self.assertNotIn(field, guest.text)
         self.assertIsNotNone(self.base("alpha", "b")["reservation"])
+
+    def test_private_ping_scope_cooldown_and_reconnect(self):
+        path = self.url + "/clan-comms"
+        ping = {"type": "ping", "sender": "Fake", "target": "b-1", "action": "Attack here"}
+        with (self.client, self.client.websocket_connect(path) as sender, self.client.websocket_connect(path) as tab,
+              self.client.websocket_connect(path) as mate, self.client.websocket_connect(path) as rival):
+            for socket, name in ((sender, "alpha"), (tab, "alpha"), (mate, "mate"), (rival, "beta")):
+                socket.send_json({"token": self.warriors[name]})
+                self.assertEqual(socket.receive_json()["type"], "connected")
+            sender.send_json(ping)
+            self.assertEqual(sender.receive_json()["type"], "ping_error")
+            self.war_ref.update({"status": "battle"})
+            for bad in ({"target": "a-99"}, {"action": "Hold"}, {"target": []}):
+                sender.send_json({**ping, **bad})
+                self.assertEqual(sender.receive_json()["type"], "ping_error")
+            sender.send_json(ping)
+            sent = sender.receive_json()
+            self.assertEqual(sent["sender"], "Alpha")
+            self.assertEqual(sent["target"], "b-1")
+            self.assertTrue(0 < sent["remaining_ms"] <= 15000)
+            for ally in (mate, tab):
+                self.assertEqual(ally.receive_json()["id"], sent["id"])
+            tab.send_json(ping)
+            self.assertTrue(0 < tab.receive_json()["retry_ms"] <= 3000)
+            rival.send_json({"text": "Rival only"})
+            self.assertEqual(rival.receive_json()["text"], "Rival only")
+            for suffix in ("", "/broadcast"):
+                self.assertNotIn(sent["id"], self.client.get(self.url + suffix).text)
+            for elapsed in (4, 16):
+                with patch("app.routers.wars.time.time", return_value=sent["ts"] / 1000 + elapsed):
+                    with self.client.websocket_connect(path) as reconnect:
+                        reconnect.send_json({"token": self.warriors["mate"]})
+                        replay = reconnect.receive_json()
+                        self.assertEqual(replay["id"], sent["id"])
+                        self.assertAlmostEqual(replay["remaining_ms"], max(0, 15000 - elapsed * 1000), delta=1)
+                        self.assertEqual(reconnect.receive_json()["type"], "connected")
+            mate.send_json({**ping, "target": "a-1", "action": "Avoid"})
+            self.assertEqual(sender.receive_json()["target"], "a-1")
+            self.war_ref.update({"battle_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
+            sender.send_json(ping)
+            self.assertIn("Battle Day", sender.receive_json()["text"])

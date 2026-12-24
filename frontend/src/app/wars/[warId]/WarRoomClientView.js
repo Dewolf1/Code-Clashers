@@ -170,6 +170,8 @@ export default function WarRoomClientView({ warId }) {
   const params = useSearchParams();
   const reportId = params.get("report");
   const { refreshUser } = useUser();
+  const [pingHost, setPingHost] = useState(null);
+  const [pings, setPings] = useState([]);
   const [now, setNow] = useState(Date.now);
   const [war, setWar] = useState(null);
   const [user, setUser] = useState(null);
@@ -425,6 +427,7 @@ export default function WarRoomClientView({ warId }) {
     (launcher?.isConnected && launcher !== document.body ? launcher : fallback)?.focus();
   }
 
+  const canPing = battling && side && !demo && user;
   const comms = {
     warId, uid: user?.uid, planningRevision: war.planning_revision, selected: targetKey, onInspect: inspectBase,
     bases: war.problems.map((base) => ({
@@ -531,7 +534,7 @@ export default function WarRoomClientView({ warId }) {
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
           <div className="battle-field__terrain">
-            {["a", "b"].map((team) => <BattleTerritory impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
+            {["a", "b"].map((team) => <BattleTerritory pings={canPing ? pings : undefined} impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
           </div>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
@@ -563,6 +566,7 @@ export default function WarRoomClientView({ warId }) {
                 <div><span>Best attack</span><StarRating stars={best?.stars_earned ?? 0} size={21} /></div>
                 <div><span>Destruction</span><strong>{best?.destruction_pct ?? 0}%</strong></div>
               </div>
+              {canPing && <div className="ping-host" ref={setPingHost} />}
               {battling && enemyTarget && target.battle_order && <p className="prep-feedback">Order · {target.battle_order}</p>}
               {battling && enemyTarget && !demo && user?.clan_role === "leader" &&
                 <BattleOrders key={JSON.stringify([targetKey, target.battle_order, target.assigned_warrior_uid])}
@@ -610,7 +614,7 @@ export default function WarRoomClientView({ warId }) {
       </section>}
       {battling && needsRoster && <ClanAttackAvailability war={war} roster={roster} targets={enemyBases}
         onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
-      {battling && side && !demo && user && <WarChatHUD key={user.uid} {...comms} liveOrders onPlanChange={() => syncRef.current?.refresh()} />}
+      {canPing && <WarChatHUD key={`${warId}:${side}:${user.uid}`} pingHost={pingHost} onPings={setPings} {...comms} liveOrders onPlanChange={() => syncRef.current?.refresh()} />}
     </div>
   );
 }

@@ -506,3 +506,37 @@
   .war-performance dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .war-performance dl > div { padding: 10px; }
 }
+
+.ping-host { width: 100%; }
+.clan-ping { display: grid; gap: 6px; text-align: left; font-size: .84rem; }
+.clan-ping label, .map-ping > span { display: flex; align-items: center; gap: 5px; }
+.clan-ping label { flex-wrap: wrap; color: var(--battle-gold); }
+.clan-ping select, .clan-ping button {
+  border: 1px solid #68573f; border-radius: 7px; background: #201d1a;
+  color: #ffe4ac; min-height: 44px; padding: 6px 10px; overflow-wrap: anywhere;
+}
+.clan-ping select { flex: 1; min-width: 0; color: var(--color-ink); background: #141922; }
+.clan-ping button:disabled { opacity: .55; }
+.clan-ping [role="status"]:empty { display: none; }
+.map-ping {
+  display: grid; gap: 2px; width: 100%; max-width: 112px; min-width: 0;
+  background: #261e13; color: #ffe5ad; border: 1px solid #d8a65a;
+  padding: 4px; border-radius: 7px; font-size: .72rem; line-height: 1.2;
+  overflow-wrap: anywhere; text-shadow: none;
+}
+.map-ping > span { min-width: 0; justify-content: center; font-size: .69rem; color: #fff; }
+.map-ping b { white-space: nowrap; }
+.ping-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ping-initial {
+  display: inline-grid; place-items: center; flex: none; border-radius: 50%;
+  width: 17px; height: 17px; background: #ffd28d; color: #281907; font-weight: 800;
+}
+@media (max-width: 480px) {
+  .map-ping { padding: 4px 2px; }
+  .map-ping > span { gap: 2px; }
+}
+.prep-message .ping-initial { margin-right: 5px; }
+@media (prefers-reduced-motion: no-preference) {
+  .map-ping { animation: ping-arrival .65s ease-out; }
+  @keyframes ping-arrival { from { box-shadow: 0 0 0 6px #ffc46188; } to { box-shadow: 0 0 0 12px transparent; } }
+}

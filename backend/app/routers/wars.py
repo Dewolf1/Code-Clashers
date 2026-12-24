@@ -106,7 +106,7 @@ class WarConnectionManager:
         # Replay last 50 messages on connect
         for msg in self._history[war_id][-50:]:
             try:
-                await ws.send_json(msg)
+                await ws.send_json(_with_remaining_time(msg))
             except Exception:
                 break
 
@@ -115,7 +115,7 @@ class WarConnectionManager:
         if ws in room:
             room.remove(ws)
 
-    async def broadcast(self, war_id: str, message: dict):
+    async def broadcast(self, war_id: str, message: dict, *, recipients=None):
         """Broadcast to all connected WebSocket clients in a war room."""
         # Invalidation signals have no transcript and reconnects fetch a fresh snapshot.
         if message.get("type") != "plan_changed":
@@ -126,8 +126,10 @@ class WarConnectionManager:
 
         dead = []
         for ws in list(self._rooms.get(war_id, [])):
+            if recipients is not None and ws.state.uid not in recipients:
+                continue
             try:
-                await ws.send_json(message)
+                await ws.send_json(_with_remaining_time(message))
             except Exception:
                 dead.append(ws)
         for ws in dead:
@@ -1264,6 +1266,51 @@ async def cast_war_spell(
     return result
 
 
+PING_ACTIONS = ("Attack here", "Need help", "Avoid", "Use spell")
+PING_LIFETIME_MS = 15_000
+PING_COOLDOWN_MS = 3_000
+
+
+def _with_remaining_time(message):
+    # History keeps the original timestamp. A reconnect must not restart a marker.
+    if message.get("type") != "ping":
+        return message
+    remaining = message["ts"] + PING_LIFETIME_MS - int(time.time() * 1000)
+    return {**message, "remaining_ms": max(0, min(PING_LIFETIME_MS, remaining))}
+
+
+def _clan_ping(db, war_id, clan, uid, data):
+    def record(read, save):
+        war = read(db.collection("wars").document(war_id)).to_dict()
+        profile = read(db.collection("users").document(uid)).to_dict() or {}
+        members = (read(db.collection("clans").document(clan)).to_dict() or {}).get("member_uids", [])
+        if not war or clan not in (war["clan_a_id"], war["clan_b_id"]) or profile.get("clan_id") != clan or uid not in members:
+            raise HTTPException(403, "Clan membership changed")
+        war, _ = war_engine.update_war_lifecycle(war)
+        if war["status"] != WarStatus.BATTLE:
+            return {"type": "ping_error", "text": "Pings are only available on Battle Day."}, []
+        target = data.get("target")
+        targets = {f"{side}-{base['slot_position']}" for side in ("a", "b")
+                   for base in war["problems"] if base["assigned_to_clan"] == war[f"clan_{side}_id"]}
+        if data.get("action") not in PING_ACTIONS or not isinstance(target, str) or target not in targets:
+            return {"type": "ping_error", "text": "Choose a valid base and ping."}, []
+
+        # Keep rate limiting atomic across tabs without writing to the war or its public projections.
+        ref = db.collection("ping_cooldowns").document(uid)
+        previous = read(ref).to_dict() or {}
+        now = int(time.time() * 1000)
+        retry = previous.get("ts", 0) + PING_COOLDOWN_MS - now
+        if retry > 0:
+            return {"type": "ping_error", "text": "Ping cooling down.", "retry_ms": retry}, []
+        save(ref, {"ts": now})
+        return {
+            "type": "ping", "id": uuid.uuid4().hex, "ts": now, "uid": uid,
+            "sender": profile.get("username") or "Warrior", "target": target, "text": data["action"],
+        }, members
+
+    return run_atomic(db, record)
+
+
 @router.websocket("/{war_id}/clan-comms")
 async def clan_comms(war_id: str, websocket: WebSocket):
     """Authenticate before joining a clan-only channel within the war."""
@@ -1285,10 +1332,18 @@ async def clan_comms(war_id: str, websocket: WebSocket):
 
         room = f"{war_id}:{clan}"
         profile = db.collection("users").document(user["uid"]).get().to_dict() or {}
+        websocket.state.uid = user["uid"]
         await clan_chat.connect(room, websocket, accept=False)
         await websocket.send_json({"type": "connected"})
         while True:
             data = await websocket.receive_json()
+            if isinstance(data, dict) and data.get("type") == "ping":
+                message, members = _clan_ping(db, war_id, clan, user["uid"], data)
+                if message["type"] == "ping_error":
+                    await websocket.send_json(message)
+                else:
+                    await clan_chat.broadcast(room, message, recipients=members)
+                continue
             text = data.get("text") if isinstance(data, dict) else None
             if isinstance(text, str) and text.strip():
                 await clan_chat.broadcast(room, {
