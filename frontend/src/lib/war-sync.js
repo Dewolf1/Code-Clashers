@@ -5,6 +5,12 @@ export function watchWarSnapshot(load, onSnapshot, onError) {
   let loading = false;
   let pending = false;
   let timer;
+  let checks = [];
+
+  function finishChecks(snapshot) {
+    for (const resolve of checks) resolve(snapshot);
+    checks = [];
+  }
 
   async function refresh() {
     if (stopped) return;
@@ -17,8 +23,10 @@ export function watchWarSnapshot(load, onSnapshot, onError) {
     try {
       const snapshot = await load();
       if (!stopped) onSnapshot(snapshot);
+      if (!pending) finishChecks(snapshot);
     } catch (error) {
       if (!stopped) onError(error);
+      if (!pending) finishChecks(null);
     } finally {
       loading = false;
       if (!stopped) {
@@ -34,8 +42,17 @@ export function watchWarSnapshot(load, onSnapshot, onError) {
 
   return {
     refresh,
+    // Launches need a read started after the click, including any queued invalidations.
+    verify() {
+      if (stopped) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        checks.push(resolve);
+        void refresh();
+      });
+    },
     stop() {
       stopped = true;
+      finishChecks(null);
       clearTimeout(timer);
     },
   };

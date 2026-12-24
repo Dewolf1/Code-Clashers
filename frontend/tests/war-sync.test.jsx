@@ -33,3 +33,18 @@ it("refreshes two war rooms and catches up after one misses an attack and spell"
     second.stop();
   }
 });
+
+it("verifies against a fresh read after pending polling and cancels on unmount", async () => {
+  let finish;
+  const read = vi.fn().mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce("latest");
+  const watcher = watchWarSnapshot(read, vi.fn(), vi.fn());
+  const poll = watcher.refresh();
+  const verification = watcher.verify();
+  finish("old");
+  await poll;
+  expect(await verification).toBe("latest");
+  const abandoned = watcher.verify();
+  watcher.stop();
+  expect(await abandoned).toBeNull();
+});

@@ -103,3 +103,25 @@ it("shows insufficient benchmark data and preserves completed measurements", asy
   screen.getByText("FAILED");
   expect(screen.queryByText(/Empirical Fit Complete/)).toBeNull();
 });
+
+it("isolates same-problem slots, keeps blocked drafts and drops late sample output", async () => {
+  let finish;
+  vi.spyOn(api, "customRun").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Blocked"); });
+  const view = (slot) => <CodeEditor key={slot} problem={problem} warId="w" draftKey={`coc:draft:ash:w:b-${slot}:gate`} />;
+  const { rerender } = render(view(1));
+  const user = userEvent.setup();
+  const editor = () => screen.getByLabelText("Solution code");
+  await user.selectOptions(screen.getByLabelText("Language"), "javascript");
+  await user.clear(editor());
+  await user.type(editor(), "print(123)");
+  expect(decodeURIComponent(screen.getByText("Download draft").getAttribute("href"))).toContain("print(123)");
+  await user.click(button("Run sample"));
+  rerender(view(2));
+  expect(editor().value).not.toBe("print(123)");
+  await act(async () => finish(output));
+  expect(screen.queryByText("Sample passed")).toBeNull();
+  rerender(view(1));
+  expect(editor().value).toBe("print(123)");
+  expect(screen.getByLabelText("Language").value).toBe("javascript");
+});

@@ -8,7 +8,8 @@ import BattleReport from "@/components/BattleReport";
 import BattleTimer from "@/components/BattleTimer";
 import ChallengeBrief from "@/components/ChallengeBrief";
 import PracticeWorkspace from "@/components/PracticeWorkspace";
-import { activeAttackers, attacksLeft, baseKey, battleMapUrl, battleSide, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { activeAttackers, attacksLeft, baseKey, battleMapUrl, battleSide, bestAttack, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { watchWarSnapshot } from "@/lib/war-sync";
 import { api } from "@/lib/api";
 
 function useAttackPresence(warId, slot, uid, used, enabled) {
@@ -41,18 +42,73 @@ function useAttackPresence(warId, slot, uid, used, enabled) {
   }, [warId, slot, uid, used, enabled]);
 }
 
+function workspaceTarget(state, key, problemId) {
+  return state.problems.find((base) => baseKey(base, state) === key && base.problem_id === problemId);
+}
+
+function targetIntel(war, target, uid, now) {
+  if (!target) return {};
+  const hit = bestAttack(target, war);
+  const stars = hit?.stars_earned ?? 0;
+  const destruction = hit?.destruction_pct ?? 0;
+  const gain = stars < 3 ? `${3 - stars} more ★ available`
+    : destruction < 100 ? "No more stars · Improve destruction to help break a tie"
+      : "Fully cleared · No more stars or destruction available";
+  const best = hit ? `${hit.attacker_name || hit.attacker_uid} earned ${stars} ★ · ${destruction}%` : "Unattacked";
+  const attackers = activeAttackers(war, target, now).filter((entry) => entry.attacker_uid !== uid);
+  const claim = reservationAt(target, now);
+  const presence = [
+    attackers.length && `Already attacking this base · ${attackers.map((entry) => entry.attacker_name).join(", ")}`,
+    claim && claim.uid !== uid && `Reserved by ${claim.name}`,
+  ].filter(Boolean).join(" · ");
+  const caution = [
+    presence,
+    target.battle_order === "Hold" && "Hold order · Wait for leader approval",
+    target.assigned_warrior_uid && target.assigned_warrior_uid !== uid && `Assigned to ${target.tag || "another warrior"}`,
+    stars === 3 && gain,
+  ].filter(Boolean).join(" · ");
+  const spells = spellsForBase(war, target).filter((spell) => spell.spell_type !== "recon")
+    .map((spell) => WAR_SPELLS[spell.spell_type]).filter(Boolean);
+  const orders = [
+    target.battle_order && `Order · ${target.battle_order}${target.battle_order === "Hold" ? " · Wait for leader approval" : ""}`,
+    target.assigned_warrior_uid === uid ? "Assigned to you" : target.tag && `Assigned to ${target.tag}`,
+  ].filter(Boolean).join(" · ");
+  return { best, gain, caution, orders, spells, presence };
+}
+
+function tacticalChanges(previous, next) {
+  if (!previous) return "";
+  const changes = [];
+  if (previous.best !== next.best) changes.push(next.best || "Target unavailable");
+  if (previous.orders !== next.orders) changes.push(next.orders || "Orders cleared");
+  if (previous.presence !== next.presence && next.presence) changes.push(next.presence);
+  if (JSON.stringify(previous.spells) !== JSON.stringify(next.spells)) {
+    changes.push(next.spells?.map((spell) => spell.name).join(", ") || "Spells cleared");
+  }
+  return changes.join(" · ");
+}
+
+function eligible(war, profile, target) {
+  const side = battleSide(war, profile);
+  return side && target && target.assigned_to_clan !== war[`clan_${side}_id`] &&
+    war.status === "battle" && !(Date.parse(war.battle_end) <= Date.now()) && attacksLeft(war, profile.uid) > 0;
+}
+
 function WarProblemView({ problemId, warId, targetKey }) {
-  const [snapshotTime, setSnapshotTime] = useState(Date.now);
+  const [now, setNow] = useState(Date.now);
   const [war, setWar] = useState(null);
   const [player, setPlayer] = useState(null);
   const [battleError, setBattleError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [report, setReport] = useState(null);
   const inFlight = useRef(false);
+  const sync = useRef(null);
   const [problem, setProblem] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState(null);
   const [detailError, setDetailError] = useState("");
+  const [update, setUpdate] = useState("");
+  const [temporary, setTemporary] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -62,88 +118,166 @@ function WarProblemView({ problemId, warId, targetKey }) {
   }, [problemId]);
 
   useEffect(() => {
-    let active = true;
-    let timer;
-    async function sync() {
-      try {
-        const [state, profile] = await Promise.all([api.getWar(warId), api.getMe()]);
-        if (active) {
-          setSnapshotTime(Date.now());
-          setWar(state);
-          setPlayer(profile);
-          setBattleError("");
+    let owner;
+    let lastIntel;
+    const stale = () => setBattleError("Battle data is stale. Reconnect to launch.");
+    const watcher = watchWarSnapshot(
+      () => Promise.all([api.getWar(warId), api.getMe()]),
+      ([state, profile]) => {
+        owner ??= profile.uid;
+        if (owner !== profile.uid) {
+          setBattleError("Warrior changed. Return to the battlefield to start a new session.");
+          return;
         }
-      } catch (err) {
-        if (active) setBattleError(err.message || "Unable to verify battle state.");
-      } finally {
-        if (active) timer = setTimeout(sync, 5000);
-      }
+        if (!navigator.onLine) return stale();
+        const timestamp = Date.now();
+        const base = workspaceTarget(state, targetKey, problemId);
+        const current = targetIntel(state, base, profile.uid, timestamp);
+        const changes = tacticalChanges(lastIntel, current);
+        if (changes) setUpdate(changes);
+        lastIntel = current;
+        setNow(timestamp);
+        setWar(state);
+        setPlayer(profile);
+        setBattleError("");
+      }, stale,
+    );
+    sync.current = watcher;
+    const refresh = () => void watcher.refresh();
+    const stream = typeof EventSource === "function" ? api.warEvents(warId) : null;
+    if (stream) {
+      stream.onmessage = refresh;
+      stream.onopen = refresh;
+      stream.onerror = stale;
     }
-    sync();
-    return () => { active = false; clearTimeout(timer); };
-  }, [warId]);
+    window.addEventListener("offline", stale);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    refresh();
+    return () => {
+      watcher.stop();
+      stream?.close();
+      window.removeEventListener("offline", stale);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [warId, targetKey, problemId]);
 
-  const side = war && battleSide(war, player);
-  const target = war?.problems.find((base) => baseKey(base, war) === targetKey && base.problem_id === problemId);
-  const modifiers = target ? spellsForBase(war, target).filter((spell) => spell.spell_type !== "recon") : [];
+  useEffect(() => {
+    if (!war?.battle_end || war.status !== "battle") return;
+    const delay = Date.parse(war.battle_end) - Date.now();
+    if (!(delay > 0)) return;
+    const timer = setTimeout(() => {
+      setNow(Date.now());
+      void sync.current.refresh();
+    }, delay + 1);
+    return () => clearTimeout(timer);
+  }, [war?.battle_end, war?.status]);
+
+  const target = war && workspaceTarget(war, targetKey, problemId);
+  const intel = targetIntel(war, target, player?.uid, now);
   const remaining = war && player ? attacksLeft(war, player.uid) : 0;
-  const canAttack = Boolean(war && side && target && target.assigned_to_clan !== war[`clan_${side}_id`] &&
-    remaining > 0 && war.status === "battle" && !battleError && problem && !report);
-
+  const ended = war?.status === "ended" || Date.parse(war?.battle_end) <= now;
+  const canAttack = Boolean(war && player && eligible(war, player, target) && !ended && !battleError && problem && !report);
   const used = (war?.attacks_per_member ?? 2) - remaining;
   useAttackPresence(warId, target?.slot_position, player?.uid, used, canAttack && !submissionResult);
-  const teammates = activeAttackers(war, target, snapshotTime).filter((entry) => entry.attacker_uid !== player?.uid);
-  const warning = teammates.length ? `Already attacking this base · ${teammates.map((entry) => entry.attacker_name).join(", ")}` : "";
 
   async function handleSubmit({ code, language, telemetry }) {
     if (inFlight.current || !canAttack) return;
-    if (warning && !window.confirm(`${warning}. Spend an attack anyway?`)) return;
+    if (intel.caution && !window.confirm(`${intel.caution}. Spend an attack anyway?`)) return;
     inFlight.current = true;
     setIsSubmitting(true);
     setSubmitError("");
-    setSubmissionResult(null);
     try {
+      const latest = await sync.current.verify();
+      if (!latest || !navigator.onLine) return;
+      const [state, profile] = latest;
+      const base = workspaceTarget(state, targetKey, problemId);
+      if (profile.uid !== player.uid || !eligible(state, profile, base)) return;
+      const fresh = targetIntel(state, base, profile.uid, Date.now());
+      const changed = tacticalChanges(intel, fresh);
+      if (changed && !window.confirm([`Target updated · ${fresh.best}`, fresh.gain, fresh.orders,
+        fresh.caution, ...fresh.spells.map((spell) => spell.description), "Spend an attack anyway?"].filter(Boolean).join("\n"))) return;
+      if (!eligible(state, profile, base)) return;
+      setSubmissionResult(null);
       const result = await api.submitCode({
         problem_id: problemId, language, source_code: code, war_id: warId,
         target_slot: target.slot_position, telemetry: telemetry || null,
       });
       setSubmissionResult(result);
       setReport(result);
-      setWar((current) => current.attacks.some((attack) => attack.submission_id === result.submission_id)
-        ? current
-        : { ...current, attacks: [...current.attacks, { attacker_uid: player.uid, submission_id: result.submission_id }] });
+      void sync.current.refresh();
     } catch (err) {
       setSubmitError(err.message || "Attack could not be confirmed. Check the battlefield before trying again.");
+      void sync.current.refresh();
     } finally {
       inFlight.current = false;
       setIsSubmitting(false);
     }
   }
 
-  const draftKey = player && target ? `coc:draft:${player.uid}:${warId}:${targetKey}:${problemId}` : null;
-  return <div className="space-y-5">
-    {(battleError || submitError || detailError) && <p className="battle-notice" role="alert">{submitError || battleError || detailError}</p>}
-    {warning && canAttack && <p className="battle-notice" role="alert">{warning}</p>}
+  function guardNavigation(event) {
+    if (inFlight.current || (temporary && !window.confirm("Draft is only in this tab. Leave without downloading a copy?"))) {
+      event.preventDefault();
+    }
+  }
+
+  const alternatives = canAttack ? war.problems.filter((base) => {
+    if (base === target || base.assigned_to_clan !== target.assigned_to_clan || !base.problem_id) return false;
+    const best = bestAttack(base, war);
+    return !(best?.stars_earned === 3 && best.destruction_pct === 100);
+  }) : [];
+  const draftKey = player ? `coc:draft:${player.uid}:${warId}:${targetKey}:${problemId}` : null;
+  return <div className="space-y-5 attack-workspace">
     <header className="battle-workspace__header">
-      <div><Link href={battleMapUrl(warId, targetKey)} className="battle-text-link">← Battlefield</Link><h1>Attack Workspace</h1></div>
-      <div className="battle-workspace__context">
-        <div>
-          <span className="battle-kicker">{target ? `Base ${target.slot_position} · ${target.title}` : war ? "Select an enemy base on the map" : "Checking battle status"}</span>
-          {war && player && target && <p>{remaining} / {war.attacks_per_member ?? 2} attacks left · Launching spends one attempt</p>}
-          {war && war.status !== "battle" && <p>{war.status === "ended" ? "This war has ended. Return to the battlefield for final results." : "Attacks open during Battle Day."}</p>}
-          {war?.status === "battle" && target?.battle_order && <p className="battle-kicker">Order · {target.battle_order}</p>}
-          {war?.status === "battle" && target?.tag && <p>Assigned to {target.tag}</p>}
-          {modifiers.length > 0 && <p>Active spells · {modifiers.map((spell) => WAR_SPELLS[spell.spell_type]?.name).filter(Boolean).join(" · ")}</p>}
-        </div>
-        {war?.status === "battle" && war.battle_end && <BattleTimer battleDay targetTime={war.battle_end} label="Battle ends in" />}
-      </div>
+      <div><Link onClick={guardNavigation} href={battleMapUrl(warId, targetKey)} className="battle-text-link">← Battlefield</Link><h1>Attack Workspace</h1></div>
+      {target && <span className="battle-kicker">Base {target.slot_position} · {target.title}</span>}
+      {alternatives.length > 0 && !isSubmitting && <details className="attack-switch">
+        <summary>Switch target</summary>
+        {alternatives.map((base) => {
+          const key = baseKey(base, war);
+          const next = targetIntel(war, base, player.uid, now);
+          return <Link key={key} prefetch={false} onClick={guardNavigation}
+            href={`/problems/${encodeURIComponent(base.problem_id)}?${new URLSearchParams({ warId, target: key })}`}>
+            Base {base.slot_position} · {base.title} · {next.gain}
+            {next.caution && <small>{next.caution}</small>}
+          </Link>;
+        })}
+      </details>}
     </header>
+    {war && <section className="attack-score" aria-label="Live battle score">
+      {["a", "b"].map((team) => <div key={team} data-side={team}>
+        <strong>{war[`clan_${team}_name`]}</strong>
+        <span>{war[`clan_${team}_stars`]} ★ · {war[`clan_${team}_destruction`]}%</span>
+      </div>)}
+      {war.status === "battle" && war.battle_end && <BattleTimer battleDay targetTime={war.battle_end} label="Battle ends in" />}
+      <strong>{remaining} / {war.attacks_per_member ?? 2} attacks left</strong>
+      {battleError ? <p role="alert">{battleError}</p> : ended ? <p>Battle closed</p>
+        : update && <button type="button" className="attack-update" onClick={() => {
+          document.getElementById("attack-intel")?.focus();
+          setUpdate("");
+        }}>Target update · {update} →</button>}
+    </section>}
+    {!war && battleError && <p className="battle-notice" role="alert">{battleError}</p>}
+    {(submitError || detailError) && <p className="battle-notice" role="alert">{submitError || detailError}</p>}
+    <section id="attack-intel" tabIndex={-1} className="attack-intel" aria-live="polite" aria-label="Target updates">
+      {war && !target && <p>Select an enemy base on the map.</p>}
+      {ended ? <p>This war has ended. Return to the battlefield for final results.</p>
+        : war && war.status !== "battle" ? <p>Attacks open during Battle Day.</p>
+        : war && !remaining ? <p>No attacks left. You can still review your code.</p> : null}
+      {target && <>
+        <strong>{intel.best} · {intel.gain}</strong>
+        {intel.orders && <p>{intel.orders}</p>}
+        {intel.spells.map((spell) => <p key={spell.name}>{spell.name} · {spell.description}</p>)}
+        {intel.presence && canAttack && <p className="battle-notice">{intel.presence}</p>}
+      </>}
+    </section>
     {problem ? <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] lg:overflow-y-auto pr-1">
+      <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-[155px] lg:max-h-[calc(100vh-175px)] lg:overflow-y-auto pr-1">
         <ChallengeBrief problem={problem} />
       </div>
       <div className="min-w-0 lg:col-span-7">
-        {(player || battleError) && <CodeEditor key={draftKey || "war-editor"} problem={problem} warId={warId}
+        {player && <CodeEditor onStorageFailure={setTemporary} key={draftKey || "war-editor"} problem={problem} warId={warId}
           onDraftChange={() => setSubmissionResult(null)} onSubmit={handleSubmit} isSubmitting={isSubmitting} submissionResult={submissionResult}
           attackDisabled={!canAttack} draftKey={draftKey} />}
       </div>
