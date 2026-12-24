@@ -23,6 +23,7 @@ from app.models.schemas import (
     DefenseTrap,
     DefenseTrapCreate,
     DemoResetResponse,
+    EndgameRequest,
     TargetTagRequest,
     TargetPlanRequest,
     Tournament,
@@ -33,6 +34,7 @@ from app.models.schemas import (
     WarSpell,
     WarStatus,
 )
+from app.services.endgame import Endgame, plan_revision
 from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
 from app.services.war_engine import war_engine
@@ -629,7 +631,49 @@ def _read_war(war_id: str, uid: str | None = None):
             if base.assigned_warrior_uid and not base.assignment_status:
                 base.assignment_status = "pending"
     view.spells = [spell for spell in view.spells if spell.cast_by_clan == clan_id or spell.spell_type != "recon"]
+    if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
+        view.planning_members = sorted(set(members))
+        view.planning_revision = plan_revision(view, clan_id)
     return view
+
+
+@router.post("/{war_id}/endgame")
+async def endgame(war_id: str, payload: EndgameRequest, current_user: dict = Depends(get_current_user)):
+    uid = current_user["uid"]
+    view = _read_war(war_id, uid)
+    if uid not in view.planning_members:
+        raise HTTPException(403, "Only participating warriors can plan an active clan battle")
+    if payload.revision != view.planning_revision:
+        raise HTTPException(409, "Battle changed. Review the updated projection before sharing.")
+    db = get_db()
+    users = db.collection("users")
+    profile = users.document(uid).get().to_dict() or {}
+    clan = profile.get("clan_id")
+    if clan not in (view.clan_a_id, view.clan_b_id) or plan_revision(view, clan) != payload.revision:
+        raise HTTPException(403, "Clan membership changed")
+    planner = Endgame(view, clan)
+    steps = payload.steps
+    reason = None
+    if payload.action == "suggest":
+        steps, reason = planner.suggest()
+    result = planner.simulate(steps)
+    if payload.action == "share":
+        if not steps or any(row.get("error") for row in result["rows"]):
+            raise HTTPException(422, "Fix invalid steps before sharing")
+        names = {}
+        for warrior in {step.uid for step in steps}:
+            member = users.document(warrior).get().to_dict() or {}
+            names[warrior] = member.get("username") or warrior
+        await clan_chat.push_event(f"{war_id}:{clan}", {
+            "type": "chat", "id": uuid.uuid4().hex, "sender": profile.get("username") or uid,
+            "uid": uid, "ts": int(time.time() * 1000),
+            "text": f"Projected {result['stars']}–{result['opponent'][0]} ★ · "
+                    f"{result['destruction']}% vs {result['opponent'][1]}% if the opponent holds.",
+            "revision": payload.revision,
+            "route": [{"target": f"{planner.enemy}-{step.slot}", "name": names[step.uid],
+                       "stars": step.stars, "destruction": step.destruction} for step in steps],
+        })
+    return {**result, "steps": steps, "reason": reason}
 
 
 # ── Demo Reset Endpoint (Phase 0) ───────────────────────

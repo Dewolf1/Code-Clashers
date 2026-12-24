@@ -49,3 +49,28 @@ it("updates the objective for destruction, spent attacks and an unreachable lead
   rerender(view({ unused_attacks: { red: 0, blue: 1 }, clan_b_stars: 5 }));
   screen.getByText(/Star lead secured/);
 });
+
+it("rechecks an edited route against live changes before allowing a share", async () => {
+  const { api } = await import("@/lib/api");
+  const request = vi.spyOn(api, "endgame").mockImplementation(async (_, { revision, steps }) => ({
+    rows: steps.map(() => revision === "old" ? { stars: 1, destruction: 5, warnings: [] } : { error: "Out of attacks" }),
+    left: { ash: 2 - steps.length }, stars: 5, destruction: 68, opponent: [5, 68], ceiling: [8, 100],
+  }));
+  const view = (revision) => <CommandDashboard side="a" user={{ uid: "ash" }} roster={[{ uid: "ash", name: "Ash" }]}
+    war={{ ...war, planning_members: ["ash"], planning_revision: revision }} />;
+  const { rerender } = render(view("old"));
+  fireEvent.click(screen.getByText(/Endgame planner/));
+  fireEvent.click(screen.getByText("Add attack"));
+  await screen.findByText("Stars tied · Draw");
+  fireEvent.click(screen.getByText("Add attack"));
+  await screen.findByText("Stars tied · Draw");
+  fireEvent.click(screen.getAllByLabelText("Move up")[1]);
+  await screen.findByText("Stars tied · Draw");
+  expect(request.mock.lastCall[1].steps.map((step) => step.slot)).toEqual([2, 1]);
+  rerender(view("new"));
+  expect(screen.getByText("Share plan").disabled).toBe(true);
+  await screen.findAllByText("Out of attacks");
+  expect(screen.getByText("Share plan").disabled).toBe(true);
+  expect(request.mock.calls.every(([, payload]) => payload.action === "preview")).toBe(true);
+  request.mockRestore();
+});

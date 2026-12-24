@@ -96,6 +96,8 @@ export const api = {
     request(`/wars/${warId}/auto-traps?slot_position=${slotPosition}`, { method: "POST" }),
   setWarReadiness: (warId: string, ready: boolean) =>
     request(`/wars/${encodeURIComponent(warId)}/readiness`, { method: "PUT", body: JSON.stringify({ ready }) }),
+  endgame: (warId: string, payload: Record<string, unknown>) =>
+    request(`/wars/${encodeURIComponent(warId)}/endgame`, { method: "POST", body: JSON.stringify(payload) }),
   updateTargetPlan: (warId: string, payload: Record<string, unknown>) =>
     request(`/wars/${encodeURIComponent(warId)}/target-plan`, { method: "PUT", body: JSON.stringify(payload) }),
   tagTarget: (warId: string, payload: Record<string, unknown>) =>

@@ -6,7 +6,7 @@ import { MessageSquare, Send } from "lucide-react";
 
 const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/^http/, "ws");
 
-export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange }) {
+export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange, planningRevision }) {
   const refreshPlan = useRef(onPlanChange);
   useEffect(() => { refreshPlan.current = onPlanChange; }, [onPlanChange]);
   const [messages, setMessages] = useState([]);
@@ -92,6 +92,18 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
   }, [messages, visible]);
 
   function messageBody(message) {
+    if (message.type === "chat" && Array.isArray(message.route) && message.route.length &&
+        message.route.every((step) => typeof step?.name === "string" && Number.isFinite(step.stars) &&
+          Number.isFinite(step.destruction) && bases.some((base) => base.key === step.target))) {
+      return <>
+        <p>{message.text}</p>
+        {message.revision !== planningRevision && <strong>Battle changed · Review this plan</strong>}
+        {message.route.map((step, index) => <button className="prep-chat-target" type="button"
+          key={index} onClick={() => { closeChat(); onInspect(step.target); }}>
+          {index + 1}. {step.name} → Base {step.target.slice(2)} · {step.stars} ★ · {step.destruction}%
+        </button>)}
+      </>;
+    }
     const match = message.type === "chat" && /^\[base:([ab]-\d+)\](?: |$)/.exec(message.text);
     const key = message.type === "event" ? message.target : match?.[1];
     const base = key && bases.find((item) => item.key === key);

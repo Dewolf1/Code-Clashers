@@ -1,3 +1,4 @@
+import EndgamePlanner from "./EndgamePlanner";
 import { Crosshair, Flag } from "lucide-react";
 import { attacksLeft, baseKey, bestAttack, reservationAt } from "@/lib/battle";
 
@@ -70,5 +71,7 @@ export default function CommandDashboard({ war, side, user, roster, now, onInspe
           {base.battle_order && ` · ${base.battle_order}`}
         </button>)}</div> : <p>No unassigned bases have stars left.</p>}
     </details>
+    {war.planning_revision && <EndgamePlanner key={war.war_id} war={war} side={side}
+      roster={roster} onInspect={onInspect} />}
   </section>;
 }
