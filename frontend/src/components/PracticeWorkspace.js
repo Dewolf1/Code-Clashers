@@ -13,7 +13,7 @@ import { practiceDraftKey, rememberPracticeDraft } from "@/lib/practice";
 import { sounds } from "@/lib/sounds";
 import "@/styles/practice.css";
 
-export default function PracticeWorkspace({ problemId, sprint }) {
+export default function PracticeWorkspace({ problemId, sprint, practiceRetry }) {
   const { user, loading } = useUser();
   const uid = user?.uid;
   const [detail, setDetail] = useState(null);
@@ -67,7 +67,7 @@ export default function PracticeWorkspace({ problemId, sprint }) {
     setIsSubmitting(true);
     setSubmitError("");
     try {
-      const response = await api.submitCode({ problem_id: problemId, language, source_code: code, telemetry });
+      const response = await api.submitCode({ problem_id: problemId, language, source_code: code, telemetry, practice_retry: Boolean(practiceRetry) });
       const accepted = response.status === "accepted";
       setCurrentRun({ uid, result: response, solved: accepted || solved });
       if (accepted) sounds.playSuccess();
@@ -82,6 +82,7 @@ export default function PracticeWorkspace({ problemId, sprint }) {
 
   return <div className="practice-workspace">
     <Link href="/problems" className="battle-text-link"><ArrowLeft size={16} aria-hidden="true" /> Practice Arena</Link>
+    {practiceRetry && <p className="battle-muted">War review · This retry updates practice progress only.</p>}
     {sprint && <div className="flex items-center justify-between flex-wrap gap-2">
       <Link className="battle-text-link" href="/tournaments?cup=sprint">Ember Sprint · Return to bracket →</Link>
       {match && <BattleTimer targetTime={match.ends} label={match.problem === problemId ? "Match clock" : "Final already live"}/>}

@@ -355,3 +355,46 @@ class TestPreparationDay(unittest.TestCase):
             self.assertEqual(mate.receive_json()["text"], "I’ll cover base one.")
             beta.send_json({"text": "Beta only"})
             self.assertEqual(beta.receive_json()["text"], "Beta only")
+
+    def test_archived_budget_and_practice_retry_survive_clan_change(self):
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        uid = self.warriors["mate"]
+        self.war_ref.update({"status": "battle", "battle_end": past, "attacks": [{
+            "attacker_uid": uid, "attacker_clan_id": self.war["clan_a_id"], "target_position": 1,
+            "problem_id": "prob_two_sum", "stars_earned": 0, "destruction_pct": 0,
+        }]})
+        archived = self.call("mate").json()
+        self.assertEqual(archived["unused_attacks"][self.war["clan_a_id"]], 3)
+        db = get_db()
+        user = db.collection("users").document(uid)
+        user.update({"clan_id": self.war["clan_b_id"]})
+        db.collection("clans").document(self.war["clan_a_id"]).update({"member_uids": []})
+        headers = {"Authorization": f"Bearer {uid}"}
+        history = self.client.get("/api/wars/history?personal=true", headers=headers).json()
+        row = next(item for item in history if item["war_id"] == self.war["war_id"])
+        self.assertEqual((row["attacks"], row["stars"], row["scoring_bases"]), (1, 0, 0))
+        self.assertEqual(set(row), {"war_id", "ended_at", "attacks", "stars", "scoring_bases"})
+        before = user.get().to_dict()
+        original = self.war_ref.get().to_dict()
+        from app.routers.quests import progression
+        from app.routers.season import season
+        rewards = progression(uid), season(uid)
+        retry = self.client.post("/api/submissions", headers=headers, json={
+            "problem_id": "prob_two_sum", "language": "python", "practice_retry": True,
+            "source_code": """nums = list(map(int, input().split(',')))
+target = int(input())
+for i, n in enumerate(nums):
+    if target - n in nums[i+1:]:
+        print(i, nums.index(target - n, i+1), sep=',')
+        break
+""",
+        })
+        retry.raise_for_status()
+        self.assertEqual(retry.json()["status"], "accepted")
+        self.assertIsNone(retry.json()["war_id"])
+        self.assertEqual((progression(uid), season(uid)), rewards)
+        progress = self.client.get("/api/submissions/practice", headers=headers).json()
+        self.assertEqual(progress["entries"][0]["attempts"], 1)
+        self.assertEqual(self.war_ref.get().to_dict(), original)
+        self.assertEqual(user.get().to_dict(), before)
+        self.assertEqual(self.call("mate").json()["unused_attacks"], archived["unused_attacks"])

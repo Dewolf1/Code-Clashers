@@ -209,9 +209,9 @@ class WarContribution(BaseModel):
     clan_id: str
     uid: str
     name: str
-    attacks: int = 0
-    stars: int = 0
-    scoring_bases: int = 0
+    attacks: int | None = None
+    stars: int | None = None
+    scoring_bases: int | None = None
     rating: WarRatingChange | None = None
 
 
@@ -367,6 +367,7 @@ class ProfileRequest(BaseModel):
 
 
 class SubmissionCreate(BaseModel):
+    practice_retry: bool = False
     duel_id: str | None = Field(default=None, pattern="^duel_[a-f0-9]{16}$")
     problem_id: str
     language: str = "python"

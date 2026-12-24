@@ -19,7 +19,7 @@ def season_progress(records, now):
     solves, languages, war_solves = set(), set(), set()
     for row in records:
         stamp = row.get("submitted_at")
-        if row.get("status") != "accepted" or not stamp or not row.get("problem_id"):
+        if row.get("practice_retry") or row.get("status") != "accepted" or not stamp or not row.get("problem_id"):
             continue
         if isinstance(stamp, str):
             stamp = datetime.fromisoformat(stamp)

@@ -352,15 +352,51 @@ def ensure_seeded_wars():
 # ── War History & Tournaments (placed before /{war_id}) ──────
 
 
+def _archived_contributions(war):
+    """Fill gaps in legacy rows from recorded attacks, preserving official credit."""
+    ledger = war.get("contributions") or []
+    metrics = ("attacks", "scoring_bases", "stars")
+    if ledger and all(row.get("name") and all(row.get(key) is not None for key in metrics) for row in ledger):
+        return ledger
+    valid = [hit for hit in war.get("attacks", []) if hit.get("attacker_uid") and hit.get("attacker_clan_id")]
+    computed = war_engine.war_contributions({**war, "attacks": valid})
+    if not ledger:
+        return computed
+    derived = {(row["clan_id"], row["uid"]): row for row in computed}
+    rows = []
+    for row in ledger:
+        fallback = derived.get((row.get("clan_id"), row.get("uid")), {})
+        rows.append({**fallback, **{key: value for key, value in row.items() if value is not None},
+                     "name": row.get("name") or fallback.get("name") or row["uid"]})
+    return rows
+
+
 @router.get("/history")
-async def get_war_history():
-    """Returns recorded clan wars with star totals and destruction averages."""
+async def get_war_history(
+    personal: bool = False,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+):
+    """Optionally include the caller's archived metrics, independent of current membership."""
+    uid = (await get_current_user(credentials))["uid"] if personal else None
     ensure_seeded_wars()
     db = get_db()
     wars_stream = db.collection("wars").stream()
     history = []
     for doc in wars_stream:
         w = doc.to_dict()
+        if personal:
+            if w.get("status") != WarStatus.ENDED or not w.get("battle_end") or doc.id == "demo_war":
+                continue
+            row = next((item for item in _archived_contributions(w) if item["uid"] == uid), None)
+            if not row:
+                continue
+            ended_at = w["battle_end"]
+            history.append({
+                "war_id": w.get("war_id") or doc.id,
+                "ended_at": ended_at.isoformat() if isinstance(ended_at, datetime) else ended_at,
+                **{key: row.get(key) for key in ("attacks", "scoring_bases", "stars")},
+            })
+            continue
         if w.get("clan_a_id") and w.get("clan_b_id"):
             preview, changed = war_engine.update_war_lifecycle(w.copy())
             if changed or (preview.get("status") == WarStatus.ENDED and not w.get("elo_settled")):
@@ -588,8 +624,10 @@ def _read_war(war_id: str, uid: str | None = None):
                 publish_war_event(war_id, {"type": "phase_changed", "phase": updated_data["status"]})
             )
 
-    if updated_data["status"] == WarStatus.ENDED and "contributions" not in updated_data:
-        rows = war_engine.war_contributions(updated_data)
+    if updated_data["status"] == WarStatus.ENDED and "contributions" in updated_data:
+        updated_data["contributions"] = _archived_contributions(updated_data)
+    elif updated_data["status"] == WarStatus.ENDED:
+        rows = _archived_contributions(updated_data)
         updated_data["contributions"] = rows
         updated_data["clan_ratings"] = {}
         if war_id != "demo_war":
@@ -620,9 +658,9 @@ def _read_war(war_id: str, uid: str | None = None):
     ready = updated_data.get("preparation_ready", {})
     view.ready_warriors = [member for member in members if member in ready.get(clan_id, [])]
     for base in view.problems:
-        if base.assigned_to_clan != clan_id:
+        if view.status == WarStatus.ENDED or base.assigned_to_clan != clan_id:
             base.defense_traps = []
-        if base.assigned_to_clan == clan_id or not clan_id:
+        if view.status == WarStatus.ENDED or base.assigned_to_clan == clan_id or not clan_id:
             base.plan_version = base.assignment_status = base.reservation = None
             base.battle_order = None
             base.assigned_warrior_uid = None
@@ -630,7 +668,8 @@ def _read_war(war_id: str, uid: str | None = None):
         elif view.status == WarStatus.BATTLE:
             if base.assigned_warrior_uid and not base.assignment_status:
                 base.assignment_status = "pending"
-    view.spells = [spell for spell in view.spells if spell.cast_by_clan == clan_id or spell.spell_type != "recon"]
+    view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
+                   (view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
     if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
         view.planning_members = sorted(set(members))
         view.planning_revision = plan_revision(view, clan_id)

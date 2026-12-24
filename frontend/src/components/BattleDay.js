@@ -4,6 +4,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Activity, Binoculars, Clock3, Film, Flag, Shield, Snowflake, Sparkles, Swords, Trophy, Zap } from "lucide-react";
+import { efficiency, Opportunities, PersonalPerformance, WarHighlights } from "./WarPerformance";
 import StarRating from "./StarRating";
 import { api } from "@/lib/api";
 import { attacksLeft, battleActivity, baseKey, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
@@ -199,14 +200,15 @@ export function WarResults({ war, playerSide, playerUid }) {
   const [selection, setSelection] = useState(null);
   const winner = war.winner_clan_id;
   const winnerSide = winner ? winner === war.clan_a_id ? "a" : "b" : null;
-  const side = selection || playerSide || winnerSide || "a";
+  const personal = war.contributions?.find((row) => row.uid === playerUid);
+  const historicalSide = personal ? (personal.clan_id === war.clan_a_id ? "a" : "b") : playerSide;
+  const side = selection || historicalSide || winnerSide || "a";
   const clanId = war[`clan_${side}_id`];
   const contributions = war.contributions || [];
   const ratings = war.clan_ratings || {};
   const rows = contributions.filter((row) => row.clan_id === clanId)
     .sort((a, b) => b.stars - a.stars || b.scoring_bases - a.scoring_bases || b.attacks - a.attacks);
-  const personal = contributions.find((row) => row.uid === playerUid);
-  const outcome = !winner ? "Draw" : playerSide ? winnerSide === playerSide ? "Victory" : "Defeat" : `${war[`clan_${winnerSide}_name`]} wins`;
+  const outcome = !winner ? "Draw" : historicalSide ? winnerSide === historicalSide ? "Victory" : "Defeat" : `${war[`clan_${winnerSide}_name`]} wins`;
   const tiebreak = winner && war.clan_a_stars === war.clan_b_stars;
   const replayable = battleActivity(war).filter((event) => event.at !== null);
   const canReplay = replayable.length > 0;
@@ -228,12 +230,13 @@ export function WarResults({ war, playerSide, playerUid }) {
         </div>
         <div className="war-results__score">
           {MEDALS.map((team) => <div data-side={team} key={team}>
-            <span className="battle-kicker">{team === winnerSide ? "Winner" : team === playerSide ? "Your clan" : "Clan score"}</span>
+            <span className="battle-kicker">{team === winnerSide ? "Winner" : team === historicalSide ? "Your clan" : "Clan score"}</span>
             <h3>{war[`clan_${team}_name`]}</h3>
             <p><strong>{war[`clan_${team}_stars`]} ★</strong> <span>{war[`clan_${team}_destruction`]}% destruction</span></p>
             <RatingChange rating={ratings[war[`clan_${team}_id`]]} />
           </div>)}
         </div>
+        <WarHighlights war={war} />
         {war.war_id === "demo_war" ? <p className="battle-muted">Training wars do not change ratings.</p>
           : Object.keys(ratings).length === 0 && <p className="battle-muted">Rating changes are unavailable for this archived war.</p>}
         <div className="war-results__actions">
@@ -242,30 +245,33 @@ export function WarResults({ war, playerSide, playerUid }) {
           <a className="btn-secondary" href="#final-battlefield">Review battlefield</a>
         </div>
       </section>
+      {personal && war.war_id !== "demo_war" &&
+        <PersonalPerformance key={personal.uid} personal={personal} war={war} />}
       <section className="battle-feed war-ledger" aria-labelledby="war-ledger-title">
         <header><h2 id="war-ledger-title">Clan Contributions</h2>
           {personal?.rating && <span className="battle-muted">Your rating <strong>{ratingText(personal.rating.delta)} ELO</strong></span>}
         </header>
-        <p className="battle-muted">Scoring stars come from each base’s best attack at the end of the war.</p>
+        <p className="battle-muted">An attack can add stars immediately. A stronger hit takes final credit for that base. Stars per attempt divides final credit by every attempt, including misses.</p>
         <div className="battle-feed__filters" aria-label="Select clan contributions">
           {MEDALS.map((team) => <button key={team} type="button" aria-pressed={team === side} onClick={() => setSelection(team)}>
             {war[`clan_${team}_name`]}
           </button>)}
         </div>
+        <Opportunities war={war} clanId={clanId} />
         {rows.length ? <div className="war-ledger__scroll"><table>
-          <thead><tr><th scope="col">Warrior</th><th scope="col">Attacks</th><th scope="col">Scoring stars</th><th scope="col">Scoring bases</th><th scope="col">Rating change</th></tr></thead>
+          <thead><tr><th scope="col">Warrior</th><th scope="col">Attacks</th><th scope="col">Credited stars</th><th scope="col">Scoring bases</th><th scope="col">Stars / attempt</th><th scope="col">Rating change</th></tr></thead>
           <tbody>{rows.map((row) => <tr key={row.uid} data-player={row.uid === playerUid}>
             <th scope="row">{row.name}{row.uid === playerUid && <small> · You</small>}</th>
-            <td>{row.attacks}
+            <td>{row.attacks ?? "—"}
               {attacksByWarrior.has(row.uid) && <ul className="war-ledger__replays">
                 {attacksByWarrior.get(row.uid).map(({ id, data }, index) => (
                   <li key={id}><Link className="battle-text-link" href={replayUrl(war.war_id, id)}
                     aria-label={`Replay ${row.name} attack ${index + 1} on base ${data.target_position}, ${data.stars_earned} stars`}>
-                    Replay base {data.target_position} · {data.stars_earned} ★
+                    Replay base {data.target_position} · {data.stars_earned} ★{Number.isFinite(data.war_stars_added) && ` (+${data.war_stars_added} then)`}
                   </Link></li>
                 ))}
               </ul>}
-            </td><td>{row.stars}</td><td>{row.scoring_bases}</td>
+            </td><td>{row.stars ?? "—"}</td><td>{row.scoring_bases ?? "—"}</td><td>{efficiency(row)}</td>
             <td><RatingChange rating={row.rating} /></td>
           </tr>)}</tbody>
         </table></div> : <p className="battle-muted">No contributions recorded for this clan.</p>}

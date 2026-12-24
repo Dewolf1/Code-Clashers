@@ -134,6 +134,12 @@ class WarEngine:
                 war_data["status"] = WarStatus.ENDED.value
                 changed = True
 
+                if war_data.get("attack_budget"):
+                    war_data["unused_attacks"] = {
+                        clan: max(0, budget - sum(a["attacker_clan_id"] == clan for a in war_data.get("attacks", [])))
+                        for clan, budget in war_data["attack_budget"].items()
+                    }
+
                 # Determine winner
                 scores = self.compute_war_stars_and_destruction(war_data)
                 war_data.update(scores)
@@ -223,6 +229,12 @@ class WarEngine:
 
         return {
             "war_id": war_id,
+            # Membership is locked during deployment. Keep the original budget
+            # even if the roster or configured allowance changes after the war.
+            "attack_budget": {
+                team["clan_id"]: len(set(team["member_uids"])) * settings.MAX_ATTACKS_PER_MEMBER
+                for team in (clan_a, clan_b) if team.get("member_uids")
+            },
             "clan_a_id": clan_a["clan_id"],
             "clan_a_name": clan_a.get("name", "Clan Alpha"),
             "clan_b_id": clan_b["clan_id"],

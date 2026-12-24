@@ -90,6 +90,7 @@ export const api = {
   cancelWarSearch: () => request("/wars/cancel-search", { method: "POST" }),
   getWar: (warId: string) => request(`/wars/${warId}`, { cache: "no-store" }),
   getActiveWar: (clanId: string) => request(`/wars/active/${clanId}`),
+  getWarPerformance: () => request("/wars/history?personal=true", { cache: "no-store" }),
   getWarHistory: () => request("/wars/history"),
   resetDemoWar: (warId = "demo_war") => request(`/wars/${warId}/reset-demo`, { method: "POST" }),
   synthesizeTraps: (warId: string, slotPosition = 1) =>
