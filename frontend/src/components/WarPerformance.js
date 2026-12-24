@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { bestAttack, replayUrl, warComeback } from "@/lib/battle";
+import { bestAttack, warComeback } from "@/lib/battle";
 
 export function efficiency(row) {
   return row?.attacks > 0 && Number.isFinite(row.stars) ? (row.stars / row.attacks).toFixed(2) : "—";
 }
 
-export function WarHighlights({ war }) {
+export function WarHighlights({ war, linkToReplay }) {
   const comeback = warComeback(war);
   const top = Math.max(0, ...(war.contributions || []).map((row) => row.stars ?? 0));
   const leaders = top ? war.contributions.filter((row) => row.stars === top) : [];
@@ -21,7 +21,7 @@ export function WarHighlights({ war }) {
     {comeback && <div>
       <span className="battle-kicker">Comeback</span>
       <strong>{comeback.name} overcame a {comeback.deficit}-star deficit</strong>
-      <Link href={replayUrl(war.war_id, comeback.id)}>Replay the decisive attack →</Link>
+      <Link href={linkToReplay(war.war_id, comeback.id)}>Replay the decisive attack →</Link>
     </div>}
   </div>;
 }

@@ -398,3 +398,24 @@ for i, n in enumerate(nums):
         self.assertEqual(self.war_ref.get().to_dict(), original)
         self.assertEqual(user.get().to_dict(), before)
         self.assertEqual(self.call("mate").json()["unused_attacks"], archived["unused_attacks"])
+
+    def test_broadcast_is_public_for_both_clans_and_guests(self):
+        self.war_ref.update({"status": "battle"})
+        self.plan("mate", "reserve").raise_for_status()
+        problems = self.war_ref.get().to_dict()["problems"]
+        problems[1].update(battle_order="Hold", tag="Private", assigned_warrior_uid="secret",
+                           defense_traps=[dict(trap_id="secret", trap_name="Trap", input="secret",
+                                               expected_output="secret", slot_position=2)])
+        self.war_ref.update({"problems": problems, "spells": [
+            dict(spell_type=kind, spell_id=kind, cast_by_clan=self.war["clan_a_id"],
+                 target_slot=1, revealed_data={"input": "secret"}) for kind in ("recon", "rage")
+        ]})
+        guest = self.client.get(self.url + "/broadcast")
+        guest.raise_for_status()
+        for name in ("alpha", "mate", "beta", "outsider"):
+            self.assertEqual(self.call(name, "GET", "/broadcast").json(), guest.json())
+        self.assertEqual([spell["spell_type"] for spell in guest.json()["spells"]], ["rage"])
+        for field in ("secret", "battle_order", "reservation", "assigned_warrior_uid", "defense_traps",
+                      "planning_members", "plan_version", "ready_warriors", "revealed_data", "tag"):
+            self.assertNotIn(field, guest.text)
+        self.assertIsNotNone(self.base("alpha", "b")["reservation"])
