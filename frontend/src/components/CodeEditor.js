@@ -189,7 +189,27 @@ function getStarterCode(problemId, lang) {
   return GENERIC_STARTERS[lang] || GENERIC_STARTERS.python;
 }
 
+// Preserve failed writes across client-side navigation, including a switch
+// between two slots that happen to use the same challenge.
+const unsavedDrafts = new Map();
+
+function saveDraft(key, field, value) {
+  const id = `${key}:${field}`;
+  try {
+    localStorage.setItem(id, value);
+    unsavedDrafts.delete(id);
+  } catch {
+    unsavedDrafts.set(id, value);
+  }
+}
+
+function isTemporaryDraft(key, language) {
+  return Boolean(key && (unsavedDrafts.has(`${key}:language`) || unsavedDrafts.has(`${key}:${language}`)));
+}
+
 function readDraft(key, field) {
+  const id = `${key}:${field}`;
+  if (unsavedDrafts.has(id)) return unsavedDrafts.get(id);
   try {
     return key ? localStorage.getItem(`${key}:${field}`) : null;
   } catch {
@@ -456,6 +476,7 @@ export default function CodeEditor({
   attackDisabled = false,
   draftKey = null,
   onDraftChange = null,
+  onStorageFailure = null,
 }) {
   const problemId = problem?.problem_id;
   useEffect(() => { if (submissionError) toast.error(submissionError); }, [submissionError]);
@@ -558,28 +579,37 @@ export default function CodeEditor({
     invalidateRuns();
     sounds.playClick();
     setLanguage(newLang);
-    setNotice(readDraft(draftKey, newLang) != null ? "Draft restored" : "");
-    setCode(readDraft(draftKey, newLang) ?? getStarterCode(problemId, newLang));
-    try {
-      if (draftKey) localStorage.setItem(`${draftKey}:language`, newLang);
-    } catch {
-      // The editor can still switch languages without local storage.
-    }
+    const restored = readDraft(draftKey, newLang);
+    setCode(restored ?? getStarterCode(problemId, newLang));
+    if (draftKey) saveDraft(draftKey, "language", newLang);
+    updateDraftStatus(newLang, restored != null ? "Draft restored" : "");
   };
+
+  function updateDraftStatus(lang, success) {
+    const failed = isTemporaryDraft(draftKey, lang);
+    setNotice(failed ? "Draft storage unavailable" : success);
+    if (warId || (!failed && lang === language)) onDraftChange?.();
+  }
+
+  const temporary = isTemporaryDraft(draftKey, language);
+  useEffect(() => {
+    onStorageFailure?.(temporary);
+    if (!temporary) return;
+    function warn(event) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [temporary, onStorageFailure]);
 
   const updateCode = (value) => {
     if (value === code) return;
     invalidateRuns();
     setCode(value);
-    try {
-      if (draftKey) {
-        localStorage.setItem(`${draftKey}:${language}`, value);
-        setNotice("Saved on this device");
-        onDraftChange?.();
-      }
-    } catch {
-      if (notice !== "Draft storage unavailable") toast.error("Draft storage unavailable");
-      setNotice("Draft storage unavailable");
+    if (draftKey) {
+      saveDraft(draftKey, language, value);
+      updateDraftStatus(language, "Saved on this device");
     }
   };
 
@@ -754,6 +784,10 @@ export default function CodeEditor({
 
   return (
     <div className={warId ? "flex flex-col space-y-3" : "practice-code-editor flex flex-col space-y-3"}>
+      {temporary && <p className="battle-notice" role="alert">
+        Draft stored in this tab only. Download a copy before leaving.{" "}
+        <a download={`${problemId}-${language}.txt`} href={`data:text/plain;charset=utf-8,${encodeURIComponent(code)}`}>Download draft</a>
+      </p>}
       {/* ── Editor Controls Bar ── */}
       <div className="surface-panel p-2.5 flex flex-wrap items-center justify-between gap-3 border border-[var(--color-rule-2)] rounded-lg">
         <div className="flex items-center gap-2">
@@ -844,7 +878,7 @@ export default function CodeEditor({
             onMount={handleEditorMount}
             theme="arena-dark"
             loading={<textarea className="practice-editor-fallback" aria-label="Solution code"
-              spellCheck={false} value={code} onChange={(event) => updateCode(event.target.value)} />}
+              spellCheck={false} readOnly={isSubmitting} value={code} onChange={(event) => updateCode(event.target.value)} />}
             options={{
               ariaLabel: "Solution code",
               readOnly: isSubmitting,

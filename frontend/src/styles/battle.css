@@ -276,3 +276,45 @@
 @media (prefers-reduced-motion: reduce) {
   .battle-timer, .battle-timer *, .animate-star-slam { animation: none !important; transition: none !important; }
 }
+
+.attack-workspace .battle-workspace__header h1 { font-size: 1.8rem; }
+.attack-workspace .battle-kicker { overflow-wrap: anywhere; }
+.attack-score {
+  position: sticky;
+  top: 66px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
+  gap: 12px;
+  align-items: center;
+  background: #10151dfc;
+  border: 1px solid #454953;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 6px 18px #0006;
+}
+.attack-score [data-side] { display: grid; border-left: 3px solid var(--territory); padding-left: 9px; }
+.attack-score [data-side] strong { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.attack-score span { color: var(--territory); }
+.attack-score .battle-timer { padding: 0; border: none; background: transparent; }
+.attack-score .battle-timer__digits { font-size: 1.15rem; line-height: 1; }
+.attack-intel { display: grid; gap: 5px; color: var(--color-ink-2); font-size: .86rem; overflow-wrap: anywhere; }
+.attack-intel strong, .attack-switch summary, .battle-notice a { color: #f4c690; }
+.attack-switch { max-width: 100%; font-size: .87rem; overflow-wrap: anywhere; }
+.attack-switch[open] { width: 100%; }
+.attack-switch summary { cursor: pointer; padding: 10px; }
+.attack-switch a { display: grid; padding: 12px; border-top: 1px solid #393f49; }
+.attack-switch a:hover { background: #292f38; }
+.attack-switch small { color: #ffb785; }
+.attack-workspace :is(button, select, textarea) { scroll-margin-top: 185px; }
+@media (max-width: 720px) {
+  .attack-score { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 7px 10px; gap: 6px; font-size: .78rem; }
+  .attack-workspace #lang-select { max-width: 40vw; }
+  .attack-workspace .battle-workspace__header { gap: 6px; }
+}
+
+.attack-score > p, .attack-update { grid-column: 1 / -1; color: #ffce94; text-align: left; }
+.attack-update { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.attack-intel { scroll-margin-top: 230px; }
