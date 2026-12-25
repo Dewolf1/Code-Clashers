@@ -26,6 +26,16 @@ export function activeAttackers(war, base, now) {
     entry.target_position === base.slot_position && entry.expires_at * 1000 > now);
 }
 
+export function defenseAttempts(war, base) {
+  const seen = new Set();
+  return (war.attacks || []).filter(hit => {
+    if (hit.attacker_clan_id !== opposingClan(war, base.assigned_to_clan) || hit.target_position !== base.slot_position) return false;
+    if (hit.submission_id && seen.has(hit.submission_id)) return false;
+    seen.add(hit.submission_id);
+    return true;
+  });
+}
+
 export function bestAttack(base, war) {
   const attackingClan = opposingClan(war, base.assigned_to_clan);
   return (war.attacks || [])

@@ -258,6 +258,7 @@ class EndgameRequest(BaseModel):
 
 
 class WarResponse(BaseModel):
+    defense_review: dict[str, Any] | None = None
     spell_version: int | None = None
     arsenal: dict[str, Any] | None = None
     planning_members: list[str] = Field(default_factory=list)

@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
 import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets, reservationAt } from "@/lib/battle";
+import { DefensePressure, DefenseReview } from "@/components/DefenseIntel";
 import CommandDashboard from "@/components/CommandDashboard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
@@ -459,6 +460,7 @@ export default function WarRoomClientView({ warId }) {
       </header>
       {error && <p className="battle-notice" role="status">Connection interrupted. Showing the last confirmed map. <button onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
       {trainingError && <p className="battle-notice" role="alert">{trainingError}</p>}
+      {ended && side && war.defense_review && <DefenseReview review={war.defense_review} roster={roster} war={war} />}
       {ended && <WarResults war={war} playerSide={side} playerUid={user?.uid} />}
       {!ended && <section className="battle-scoreboard" aria-label="War score">
         {["a", "b"].map((team) => (
@@ -593,6 +595,7 @@ export default function WarRoomClientView({ warId }) {
                 clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}
                 offline={Boolean(error)} onRefresh={() => setRevision((value) => value + 1)} />}
               </>}
+              {(battling || ended) && side && !enemyTarget && <DefensePressure war={war} base={target} now={now} />}
               {(battling || ended) && <BaseAttackHistory war={war} base={target} best={best} />}
               {spectator && <SpectatorSpellEffects war={war} base={target} />}
             </> : <p className="battle-muted">No bases assigned.</p>}

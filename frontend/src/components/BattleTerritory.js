@@ -1,6 +1,6 @@
 import { Shield } from "lucide-react";
 import StarRating from "./StarRating";
-import { activeAttackers, baseKey, bestAttack, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { activeAttackers, baseKey, bestAttack, defenseAttempts, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
 export function matchesTacticalFilter(base, war, { filter, side, playerSide, playerUid }) {
   if (filter === "stars") {
@@ -52,12 +52,14 @@ export default function BattleTerritory({ war, pings = [], territoryName, now, i
           const assignment = enemy && base.tag;
           const claim = enemy && intel && reservationAt(base, now);
           const attackers = intel ? activeAttackers(war, base, now) : [];
+          const attempts = intel && side === playerSide ? defenseAttempts(war, base).length : 0;
           const details = intel ? [
             `${stars} earned · ${3 - stars} available`,
             ...attackers.map((entry) => {
               const seconds = Math.max(0, Math.floor(now / 1000 - entry.started_at));
               return `Under attack · ${entry.attacker_name} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
             }),
+            attempts > 0 && `${attempts} completed ${attempts === 1 ? "attempt" : "attempts"}`,
             playerSide && side !== playerSide && base.battle_order,
             assignment && `Assigned to ${assignment}`,
             enemy && base.assignment_status && `Assignment ${base.assignment_status}`,

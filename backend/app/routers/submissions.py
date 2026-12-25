@@ -570,6 +570,7 @@ async def submit_code(
         time_limit_ms += effects["time_bonus"]
         min_star_pct = effects["minimum"]
         rage_active = effects["rage"]
+        bypassed = traps_to_inject[:1] if effects["skip_trap"] else []
         if effects["skip_trap"]:
             traps_to_inject = traps_to_inject[1:]
 
@@ -679,6 +680,9 @@ async def submit_code(
                 "destruction_pct": destruction_pct, "time_taken_ms": total_time,
                 "submission_id": sub_id, "submitted_at": now.isoformat(),
             }
+            from app.services.defense import trap_outcomes
+            attack_entry["trap_outcomes"] = trap_outcomes(
+                bypassed, traps_to_inject, len(test_cases) - len(traps_to_inject), test_results)
             war["attacks"] = [*war.get("attacks", []), attack_entry]
             scores = war_engine.compute_war_stars_and_destruction(war)
             attack_entry["war_stars_added"] = scores[score_key] - previous[score_key]
