@@ -13,6 +13,7 @@ import { useUser } from "@/context/UserContext";
 import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets, reservationAt } from "@/lib/battle";
 import { DefensePressure, DefenseReview } from "@/components/DefenseIntel";
 import ClutchMode from "@/components/ClutchMode";
+import WarIntro from "@/components/WarIntro";
 import CommandDashboard from "@/components/CommandDashboard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
@@ -184,6 +185,7 @@ export default function WarRoomClientView({ warId }) {
   const [inspecting, setInspecting] = useState(Boolean(params.get("target") || reportId));
   const [sheet, setSheet] = useState(() => params.get("target") || reportId ? "expanded" : "closed");
   const sheetLauncher = useRef(null);
+  const mapRef = useRef(null);
   const intelRef = useRef(null);
   const [impact, setImpact] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
@@ -453,6 +455,8 @@ export default function WarRoomClientView({ warId }) {
 
   return (
     <div className="arena-container battle-page" data-mobile-attack-bar={showMobileAttackBar}>
+      {(preparing || battling) && side && user && <WarIntro key={user.uid} war={war} uid={user.uid} map={mapRef}
+        bypass={Boolean(error || params.get("target") || reportId || inspecting)} />}
       <header className="battle-title">
         <div><span className="battle-kicker">{demo ? "Training exercise" : `${war.war_size}v${war.war_size} Clan War`}</span><h1>War Room</h1></div>
         {spectator && <Link className="btn-secondary" href={`/wars/${encodeURIComponent(warId)}/broadcast`}>Broadcast</Link>}
@@ -524,7 +528,7 @@ export default function WarRoomClientView({ warId }) {
           <p className="battle-muted">An earlier attack still holds the base’s best result.</p>}
       </section>}
       <div id={ended ? "final-battlefield" : undefined} className="battle-layout" data-preparing={preparing} data-live-battle={battling || ended}>
-        <section className="battle-field" aria-label="Battlefield">
+        <section ref={mapRef} tabIndex={-1} className="battle-field" aria-label="Battlefield">
           <div className="battle-field__bar"><strong>Territory map</strong><span>{side && user ? preparing ? "Attacks open on Battle Day" : ended ? "Final standings" : `${remaining} / ${war.attacks_per_member ?? 2} attacks left` : "Spectating"}</span></div>
           <div className="battle-map-toolbar">
             {spectator && <div className="battle-feed__filters battle-map-filters" role="group" aria-label="Spectator perspective">

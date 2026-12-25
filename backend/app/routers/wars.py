@@ -40,6 +40,7 @@ from app.services.endgame import Endgame, plan_revision
 from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
 from app.services.spells import CURRENT_VERSION, arsenal, check_cast, describe, resolve_effects
+from app.services.matchup import matchup_banner
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user, security
 from app.utils.firebase_admin import get_db, run_atomic
@@ -274,6 +275,7 @@ async def start_war_search(payload: WarSearchRequest, current_user: dict = Depen
             return {"status": "searching", "clan_id": clan["clan_id"], "war_size": war_size}
 
         war = war_engine.create_war_instance(clan, opponent, war_size, problems)
+        war["matchup"] = {side: matchup_banner(db, read, team) for side, team in (("a", clan), ("b", opponent))}
         set_doc(db.collection("wars").document(war["war_id"]), war)
         deployed = {"is_war_searching": False, "current_war_id": war["war_id"],
                     "search_war_size": None, "search_started_at": None}
@@ -542,6 +544,7 @@ def _settle_war_elo(db, war, read, save):
                 "clan_elo": new,
                 "elo_history": [*(clan.get("elo_history") or []), build_elo_snapshot(ended_at, new, new - old, war["war_id"])],
                 "wars_won": clan.get("wars_won", 0) + int(winner == cid),
+                "war_win_streak": clan.get("war_win_streak", 0) + 1 if winner == cid else 0,
                 "wars_lost": clan.get("wars_lost", 0) + int(winner not in (None, cid)),
                 "wars_drawn": clan.get("wars_drawn", 0) + int(winner is None),
             }

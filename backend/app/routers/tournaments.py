@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.routers.problems import ensure_seeded_problems
 from app.routers.shop import balance
 from app.routers.wars import _queue_clan, _read_war
+from app.services.matchup import matchup_banner
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user
 from app.utils.firebase_admin import get_db, run_atomic
@@ -75,9 +76,11 @@ def record_sprint(db, read, save, uid, problem):
         save(ref, cup)
 
 
-def launch(db, save, key, cup, game, pool):
+def launch(db, read, save, key, cup, game, pool):
     teams = {team["id"]: dict(clan_id=team["id"], name=team["name"]) for team in cup["teams"]}
     war = war_engine.create_war_instance(teams[game["a"]], teams[game["b"]], 3, pool)
+    war["matchup"] = {side: matchup_banner(db, read, read(db.collection("clans").document(game[side])).to_dict() or {})
+                      for side in ("a", "b")}
     prep = datetime.now(timezone.utc) + timedelta(minutes=2)
     end = prep + timedelta(minutes=CUPS[key]["minutes"])
     war.update(tournament_id=key, preparation_end=prep.isoformat(), battle_start=prep.isoformat(),
@@ -134,7 +137,7 @@ def refresh(db, key, uid):
             for cid in seeds:
                 save(db.collection("clans").document(cid), {"tournament_id": None})
         elif final["a"] and final["b"] and not final.get("war_id"):
-            launch(db, save, key, cup, final, cup["pool"])
+            launch(db, read, save, key, cup, final, cup["pool"])
         if cup != current:
             save(ref, cup)
         return cup
@@ -212,7 +215,7 @@ async def manage(key: str, action: str, user: dict = Depends(get_current_user)):
                 a, b, c, d = [team["id"] for team in cup["teams"]]
                 cup.update(status="live", pool=pool, matches=[match(a, d), match(b, c), match(None, None)])
                 for game in cup["matches"][:2]:
-                    launch(db, save, key, cup, game, pool)
+                    launch(db, read, save, key, cup, game, pool)
         save(ref, cup)
 
     run_atomic(db, apply)

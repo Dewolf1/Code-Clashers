@@ -569,3 +569,22 @@
 .clutch-panel h2 { font: 800 1.35rem var(--font-display); color: var(--battle-gold); }
 .clutch-panel small { color: #d4c6b6; }
 .clutch-panel button { min-height: 44px; text-align: left; padding: 5px 10px; background: #17171a; border: 1px solid #68553d; border-radius: 6px; }
+
+.war-intro { position: fixed; inset: 0; margin: auto; width: min(90vw, 720px); max-height: 92dvh; overflow: auto; padding: clamp(14px, 4vw, 40px); border: 1px solid #aa925b; border-radius: 12px; background: radial-gradient(ellipse at top, #28384c, #10151d 75%); color: #f5eee2; text-align: center; }
+.war-intro::backdrop { background: #070b10df; }
+.war-intro[data-phase="battle"] { border-color: #d89257; background: radial-gradient(ellipse at top, #503125, #13151b 75%); }
+.war-intro button { display: block; margin-left: auto; padding: 8px 14px; min-height: 44px; border: 1px solid #9c825e; border-radius: 6px; }
+.war-intro h2 { font: 800 clamp(1.4rem,4vw,2.5rem) var(--font-display); color: #ffdb9d; }
+.war-intro-teams { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap: 8px; margin-top: 12px; }
+.war-banner { min-width: 0; padding: 14px 6px 22px; border-top: 2px solid #d69c50; background: linear-gradient(#4e3725,#231f1b); overflow-wrap: anywhere; clip-path: polygon(0 0,100% 0,100% 94%,50% 100%,0 94%); }
+.war-banner[data-side="b"] { border-color: #77b6cf; background: linear-gradient(#204153,#142430); }
+.war-banner img,.war-banner svg { width: 42px; height: 42px; object-fit: contain; margin: 0 auto 6px; }
+.war-banner h3 { font: 800 clamp(1rem,3.5vw,1.8rem) var(--font-display); }
+.war-banner p,.war-banner small { font-size: .8rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .war-banner { animation: banner-arrive .4s ease-out both; }
+  .war-intro[data-phase="battle"] .war-banner { animation-duration: .22s; }
+  .battle-field:focus { animation: battlefield-arrive .45s ease-out; }
+  @keyframes banner-arrive { from { transform: translateY(-14px); opacity: .25; } }
+  @keyframes battlefield-arrive { from { transform: perspective(900px) rotateX(2deg) scale(.98); } }
+}

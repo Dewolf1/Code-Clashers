@@ -49,6 +49,10 @@ class TestClanMatchmaking(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["status"], "matched")
 
+        for banner in result.json()["war"]["matchup"].values():
+            self.assertEqual(set(banner), {"badge", "elo", "streak", "names", "count"})
+            self.assertEqual(banner["count"], 5)
+            self.assertLessEqual(len(banner["names"]), 3)
         war_id = result.json()["war_id"]
         for leader in (alpha, beta):
             lobby = client.get("/api/wars/lobby", headers=leader).json()
