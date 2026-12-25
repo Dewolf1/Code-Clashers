@@ -78,7 +78,7 @@ export default function EndgamePlanner({ war, side, roster, onInspect }) {
     edit([...steps, { uid: warrior.uid, slot: target.slot_position, stars: 3, destruction: 100 }]);
   }
 
-  return <details className="endgame">
+  return <details id="endgame-planner" className="endgame">
     <summary>Endgame planner · {total} simulated attacks left</summary>
     <p>Attempts per warrior · {members.map(({ uid, name }) => `${name} × ${left[uid]}`).join(" · ")}</p>
     <fieldset disabled={busy}>
