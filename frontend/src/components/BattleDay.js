@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Activity, Binoculars, Clock3, Film, Flag, Shield, Snowflake, Sparkles, Swords, Trophy, Zap } from "lucide-react";
 import { efficiency, Opportunities, PersonalPerformance, WarHighlights } from "./WarPerformance";
 import ClanPresence, { activityFor, useRosterClock } from "./ClanPresence";
 import StarRating from "./StarRating";
+import { sounds } from "@/lib/sounds";
 import { api } from "@/lib/api";
-import { attacksLeft, battleActivity, baseKey, replayUrl, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { attacksLeft, battleActivity, baseKey, replayUrl, reservationAt, spellInfo, spellsForBase, WAR_SPELLS } from "@/lib/battle";
 
 const SPELL_ICONS = { recon: Binoculars, time_warp: Clock3, rage: Zap, freeze: Snowflake, defensive_wall: Shield };
 const MEDALS = ["a", "b"];
@@ -24,51 +25,106 @@ function RatingChange({ rating }) {
   </span> : <span className="battle-muted">—</span>;
 }
 
+function useSpellClock(arsenal) {
+  const [now, setNow] = useState(0);
+  const serverTime = arsenal?.server_time;
+  useEffect(() => {
+    if (!serverTime) return;
+    const start = Date.now();
+    const timer = setInterval(() => setNow(serverTime + (Date.now() - start) / 1000), 1000);
+    return () => clearInterval(timer);
+  }, [serverTime]);
+  return Math.max(now, serverTime || 0);
+}
+
 export function BattleSpells({ war, base, clanId, officer, offline, onRefresh }) {
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const [localSpells, setLocalSpells] = useState([]);
+  const [preview, setPreview] = useState(null);
+  const [sent, setSent] = useState(null);
+  const arsenal = war.arsenal;
+  const now = useSpellClock(arsenal);
   const castSpells = spellsForBase(war, base);
   const enemy = base.assigned_to_clan !== clanId;
+  const territory = base.assigned_to_clan === war.clan_a_id ? war.clan_a_name : war.clan_b_name;
   const options = enemy ? ["recon", "time_warp", "rage", "freeze"] : ["defensive_wall"];
+  const wall = castSpells.some(spell => spell.spell_type === "defensive_wall");
+  const revision = arsenal?.revision;
+  const stale = preview && preview.revision !== revision;
 
   async function cast(spell) {
+    if (busy || stale) return;
     setBusy(spell);
     setNotice("");
     try {
-      const result = await api.castSpell(war.war_id, { spell_type: spell, target_slot: base.slot_position });
-      setLocalSpells((current) => [...current, spell]);
+      const result = await api.castSpell(war.war_id, { spell_type: spell, target_slot: base.slot_position, revision });
+      setSent({ spell, revision });
       setNotice(result.effect_summary);
-      onRefresh();
+      sounds.playBattleCue("tick");
     } catch (err) {
       setNotice(err.message || "The spell could not be confirmed.");
-      onRefresh();
     } finally {
+      setPreview(null);
       setBusy("");
+      onRefresh();
     }
   }
 
-  return (
-    <section className="battle-arsenal" aria-label="Spells for selected base">
-      <h3><Sparkles size={17} aria-hidden="true" /> Tactical Spells</h3>
-      {enemy && castSpells.some((spell) => spell.spell_type === "defensive_wall") &&
-        <p className="battle-muted">Enemy Defensive Wall active · 60% required for the first star.</p>}
-      {!enemy && !officer && <p className="battle-muted">Clan leaders and elders can fortify allied bases.</p>}
-      {options.map((spell) => {
-        const Icon = SPELL_ICONS[spell];
-        const active = localSpells.includes(spell) || castSpells.some((item) => item.cast_by_clan === clanId && item.spell_type === spell);
-        return <div key={spell} className="battle-spell">
-          <Icon size={18} aria-hidden="true" />
-          <div><strong>{WAR_SPELLS[spell].name}</strong><small>{WAR_SPELLS[spell].description}</small></div>
-          {active ? <span className="battle-spell__active">{spell === "recon" ? "Scouted" : "Active"}</span> :
-            <button type="button" className="btn-secondary" aria-label={`Cast ${WAR_SPELLS[spell].name}`}
-              disabled={offline || Boolean(busy) || (!enemy && !officer)}
-              onClick={() => cast(spell)}>{busy === spell ? "Casting…" : "Cast"}</button>}
-        </div>;
-      })}
-      {notice && <p className="prep-feedback" role="status">{notice}</p>}
-    </section>
-  );
+  return <section className="battle-arsenal" aria-label="Spells for selected base">
+    <h3><Sparkles size={17} aria-hidden="true" /> Tactical Spells</h3>
+    {arsenal && <div className="spell-mana">
+      <strong>Clan mana · {arsenal.mana} / {arsenal.capacity}</strong>
+      <meter aria-label="Clan mana" min="0" max={arsenal.capacity} value={arsenal.mana} />
+      <small>Shared through Battle Day · No refill</small>
+    </div>}
+    {enemy && wall && <p className="battle-muted">Enemy Defensive Wall active · 60% required for the first star.</p>}
+    {stale && <p role="status" className="prep-feedback">Spells changed. Preview again before casting.</p>}
+    {options.map(spell => {
+      const Icon = SPELL_ICONS[spell];
+      const active = castSpells.some(item => item.cast_by_clan === clanId && item.spell_type === spell);
+      const rule = arsenal?.rules[spell];
+      const seconds = Math.ceil((rule?.ready_at || 0) - now);
+      const { name, description } = spellInfo(war, castSpells, spell);
+      const blocked = war.spell_version === 1 && wall && spell === "freeze";
+      const reason = offline ? "Casting unavailable" : war.spell_version && !rule ? "Waiting for clan mana"
+        : !enemy && !officer ? "Leader or elder required"
+        : rule && !rule.phases.includes(war.status) ? "Unlocks on Battle Day"
+        : blocked ? "Blocked by Defensive Wall"
+        : rule && !rule.charges ? "No charges left"
+        : seconds > 0 ? `Cooldown · ${seconds}s`
+        : rule && arsenal.mana < rule.cost ? "Not enough mana"
+        : sent && sent.revision === revision && (arsenal || sent.spell === spell) ? "Refreshing spells…" : "";
+      const selected = preview?.spell === spell && !stale && !active;
+      return <div key={spell} className="battle-spell" data-preview={selected}>
+        <Icon size={18} aria-hidden="true" />
+        <div><strong>{name}</strong>
+          {rule && <small className="spell-price">{rule.cost} mana · {rule.charges} {rule.charges === 1 ? "charge" : "charges"}{active && seconds > 0 && ` · ${seconds}s`}</small>}
+          <small>{blocked ? "Blocked by Defensive Wall" : description}</small>
+          {!active && reason && !blocked && <small className="spell-reason">{reason}</small>}
+        </div>
+        {active ? <span className="battle-spell__active">{blocked ? "Blocked" : spell === "recon" ? "Scouted" : "Active"}</span> :
+          <button type="button" className="btn-secondary" aria-label={`Preview ${name}`} aria-expanded={selected}
+            disabled={Boolean(reason || busy)} onClick={() => {
+              setNotice("");
+              setPreview(selected ? null : { spell, revision });
+              sounds.playBattleCue("tick");
+            }}>Preview</button>}
+        {selected && <div className="spell-preview">
+          <strong>{name} → {territory} · Base {base.slot_position}</strong>
+          <p>{rule?.effects?.[base.slot_position] || description}</p>
+          {rule && <>
+            <b>Clan mana · {arsenal.mana} → {arsenal.mana - rule.cost}</b>
+            <small>{rule.charges - 1} {rule.charges === 2 ? "charge" : "charges"} left after cast · {rule.cooldown}s cooldown</small>
+          </>}
+          <div><button type="button" className="btn-primary" disabled={Boolean(reason || busy)}
+            onClick={() => cast(spell)}>{busy ? "Casting…" : `Cast ${name}`}</button>
+            <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => setPreview(null)}>Cancel</button>
+          </div>
+        </div>}
+      </div>;
+    })}
+    {notice && <p className="prep-feedback" role="status">{notice}</p>}
+  </section>;
 }
 
 export function ClanAttackAvailability({ war, roster, targets, onSelect, onRetry, leader, presence }) {
@@ -146,7 +202,7 @@ export function SpectatorSpellEffects({ war, base }) {
   return <section className="battle-arsenal" aria-label="Public spell effects">
     <h3><Sparkles size={17} aria-hidden="true" /> Public spell effects</h3>
     {spells.length ? spells.map((spell) => {
-      const { name, description } = WAR_SPELLS[spell.spell_type];
+      const { name, description } = spellInfo(war, spells, spell.spell_type);
       const clan = spell.cast_by_clan === war.clan_a_id ? war.clan_a_name : war.clan_b_name;
       return <div key={spell.spell_id} className="battle-spell">
         <Sparkles size={17} aria-hidden="true" />

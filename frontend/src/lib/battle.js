@@ -149,6 +149,22 @@ export function spellsForBase(war, base) {
     (spell.spell_type === "defensive_wall") === (spell.cast_by_clan === base.assigned_to_clan));
 }
 
+export function spellInfo(war, spells, kind) {
+  const info = WAR_SPELLS[kind];
+  if (war.spell_version !== 1) return info;
+  const has = type => spells.some(spell => spell.spell_type === type);
+  if (kind === "freeze" && has("defensive_wall")) {
+    return { ...info, description: "Blocked by Defensive Wall. All traps remain in play." };
+  }
+  if (kind === "defensive_wall") {
+    return { ...info, description: "Require 60% for the first star and block Freeze." };
+  }
+  if (kind === "rage" && has("time_warp")) {
+    return { ...info, description: "Earn the third star within 50% of the extended time limit." };
+  }
+  return info;
+}
+
 function opposingClan(war, clan) {
   return clan === war.clan_a_id ? war.clan_b_id : clan === war.clan_b_id ? war.clan_a_id : null;
 }

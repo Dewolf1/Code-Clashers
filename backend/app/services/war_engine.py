@@ -9,6 +9,7 @@ from typing import Any
 
 from app.config import settings
 from app.models.schemas import WarStatus
+from app.services.spells import CURRENT_VERSION
 
 
 class WarEngine:
@@ -229,6 +230,7 @@ class WarEngine:
 
         return {
             "war_id": war_id,
+            "spell_version": CURRENT_VERSION,
             # Membership is locked during deployment. Keep the original budget
             # even if the roster or configured allowance changes after the war.
             "attack_budget": {

@@ -540,3 +540,26 @@
   .map-ping { animation: ping-arrival .65s ease-out; }
   @keyframes ping-arrival { from { box-shadow: 0 0 0 6px #ffc46188; } to { box-shadow: 0 0 0 12px transparent; } }
 }
+
+.spell-mana, .spell-preview {
+  display: grid; gap: 6px; padding: 11px; border: 1px solid #485476;
+  border-radius: 8px; background: linear-gradient(120deg, #1c2842, #151826);
+  text-align: left; font-size: .85rem; color: #d2e5ff;
+}
+.spell-mana meter { width: 100%; height: 13px; }
+.spell-mana meter::-webkit-meter-bar { background: #090f1a; border: 0; }
+.spell-mana meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, #5c87ef, #99e6ff); }
+.spell-mana meter::-moz-meter-bar { background: #83c8ff; }
+.spell-mana small { color: #a5bbd7; }
+.battle-spell .spell-price { color: #9ed2ff; font-weight: 700; margin: 3px 0; }
+.battle-spell .spell-reason { color: #ffc48c; margin-top: 3px; }
+.battle-spell[data-preview="true"] { border-color: #d5ab72; }
+.spell-preview { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.spell-preview strong { color: #ffda9d; }
+.spell-preview > div { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.spell-preview button { flex: 1 1 auto; }
+.battle-spell button.btn-secondary { min-height: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .spell-preview, .battle-arsenal .prep-feedback { animation: spell-reveal .3s ease-out; }
+  @keyframes spell-reveal { from { opacity: .4; transform: translateY(-4px); } }
+}

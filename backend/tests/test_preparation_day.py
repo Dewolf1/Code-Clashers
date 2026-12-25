@@ -520,3 +520,89 @@ for i, n in enumerate(nums):
         self.assertEqual(len(self.presence("alpha").json()["members"]), 1)
         self.war_ref.update({"status": "ended"})
         self.assertEqual(self.presence("alpha").status_code, 409)
+
+    def cast(self, kind, slot=1, name="alpha", **kwargs):
+        return self.call(name, "POST", "/spells", json={"spell_type": kind, "target_slot": slot, **kwargs})
+
+    def test_spell_budget_private_carryover_retries_and_cooldown(self):
+        def state(name="mate"):
+            return self.call(name).json()["arsenal"]
+
+        with patch("app.routers.wars.time") as clock:
+            clock.time.return_value = 1000
+            revision = state()["revision"]
+            self.assertEqual(self.cast("rage").status_code, 409)
+            self.assertEqual(self.cast("defensive_wall", name="mate").status_code, 403)
+            first = self.cast("recon", revision=revision).json()
+            self.assertEqual(self.cast("recon", name="mate", revision=revision).json(), first)
+            self.assertEqual(self.cast("defensive_wall", revision=revision).status_code, 409)
+            self.assertEqual(state()["mana"], 90)
+            self.assertEqual(state("beta")["mana"], 100)
+            self.assertEqual(state("beta")["revision"], revision)
+            self.assertIsNone(self.client.get(self.url).json()["arsenal"])
+            self.assertNotIn("arsenal", self.client.get(self.url + "/broadcast").json())
+            self.war_ref.update({"status": "battle"})
+            clock.time.return_value = 1014.99
+            self.assertEqual(self.cast("recon", 2).status_code, 409)
+            clock.time.return_value = 1015
+            self.cast("recon", 2).raise_for_status()
+            self.assertEqual(state()["rules"]["recon"]["charges"], 1)
+            self.cast("freeze").raise_for_status()
+            clock.time.return_value = 1060
+            self.assertEqual(self.cast("freeze", 2).status_code, 409)
+            self.assertEqual(state()["mana"], 55)
+            self.war_ref.update({"war_size": 15})
+            self.assertEqual(state()["mana"], 255)
+            self.assertEqual(state()["rules"]["freeze"]["charges"], 2)
+
+    def test_simultaneous_clan_spells_cannot_overspend(self):
+        self.war_ref.update({"status": "battle"})
+        for kind in ("defensive_wall", "freeze", "rage", "recon"):
+            self.cast(kind).raise_for_status()
+        self.assertEqual(self.call("alpha").json()["arsenal"]["mana"], 20)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(self.cast, "time_warp", slot, name) for slot, name in ((1, "alpha"), (2, "mate"))]
+            self.assertEqual(sorted(f.result().status_code for f in futures), [200, 409])
+        self.assertEqual(self.call("mate").json()["arsenal"]["mana"], 0)
+        self.assertEqual(len(self.war_ref.get().to_dict()["spells"]), 5)
+        with patch("app.routers.wars.time") as clock:
+            clock.time.return_value = datetime.now(timezone.utc).timestamp() + 60
+            self.assertEqual(self.cast("rage", 3).status_code, 409)
+
+    def test_spell_judging_in_both_cast_orders_and_legacy_wars(self):
+        from app.models.schemas import TestResult
+        from app.routers.problems import ensure_seeded_problems
+        ensure_seeded_problems()
+        self.client = TestClient(app, client=("spell-judge", 50000))
+
+        trap = {"trap_name": "Duplicate", "input": "9,9\n18", "expected_output": "0,1", "slot_position": 1}
+        self.call("beta", "POST", "/defense-traps", json=trap).raise_for_status()
+        original = self.war_ref.get().to_dict()
+        problem = get_db().collection("problems").document("prob_two_sum").get().to_dict()
+        limit = problem["time_limit_ms"] + 500
+
+        for reverse, legacy in ((False, False), (True, False), (True, True)):
+            self.war_ref.set({**original, "status": "battle", "spell_version": None if legacy else 1})
+            order = ["time_warp", "rage", "defensive_wall", "freeze"]
+            for kind in reversed(order) if reverse else order:
+                self.cast(kind, name="beta" if kind == "defensive_wall" else "alpha").raise_for_status()
+            arsenal = self.call("alpha").json()["arsenal"]
+            if legacy:
+                self.assertIsNone(arsenal)
+            else:
+                preview = arsenal["rules"]["freeze"]["effects"]["1"]
+                self.assertIn("blocks Freeze", preview)
+                self.assertIn("50% of the extended limit", preview)
+
+            async def execute(**kwargs):
+                cases = kwargs["test_cases"]
+                self.assertEqual(len(cases), len(problem["test_cases"]) + int(not legacy))
+                self.assertEqual(kwargs["time_limit_ms"], limit)
+                return [TestResult(test_case_index=i, passed=True) for i in range(len(cases))], limit // 2, 0
+
+            with patch("app.routers.submissions.execute_in_sandbox", side_effect=execute):
+                response = self.client.post("/api/submissions", headers={"Authorization": f"Bearer {self.warriors['alpha']}"},
+                    json={"problem_id": "prob_two_sum", "source_code": "pass", "war_id": self.war["war_id"], "target_slot": 1})
+                self.assertEqual(response.status_code, 201, response.text)
+                self.assertEqual(response.json()["stars_earned"], 3)
+                self.assertEqual(response.json()["third_star_time_ms"], limit / 2)

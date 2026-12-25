@@ -31,6 +31,7 @@ from app.models.schemas import (
 from app.services.anti_cheat import anti_cheat_service
 from app.services.elo import build_default_user_profile
 from app.services.judge0 import judge0_client
+from app.services.spells import resolve_effects
 from app.services.profiler import profile_solution
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user
@@ -564,22 +565,12 @@ async def submit_code(
         target_slot = target["slot_position"]
         traps_to_inject = list(target.get("defense_traps", []))
 
-        freeze_active = False
-        for spell in war_data.get("spells", []):
-            if spell.get("target_slot") != target_slot:
-                continue
-            stype = spell.get("spell_type")
-            own_spell = spell.get("cast_by_clan") == u_clan_id
-            if stype == "defensive_wall" and not own_spell:
-                min_star_pct = 0.60
-            elif stype == "time_warp" and own_spell:
-                time_limit_ms += 500
-            elif stype == "rage" and own_spell:
-                rage_active = True
-            elif stype == "freeze" and own_spell:
-                freeze_active = True
-
-        if freeze_active:
+        # Lock modifiers to the snapshot at judge start, even if another cast lands mid-run.
+        effects = resolve_effects(war_data, u_clan_id, target_slot)
+        time_limit_ms += effects["time_bonus"]
+        min_star_pct = effects["minimum"]
+        rage_active = effects["rage"]
+        if effects["skip_trap"]:
             traps_to_inject = traps_to_inject[1:]
 
         for trap in traps_to_inject:

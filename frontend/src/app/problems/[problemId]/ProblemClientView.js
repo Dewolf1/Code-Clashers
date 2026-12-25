@@ -8,7 +8,7 @@ import BattleReport from "@/components/BattleReport";
 import BattleTimer from "@/components/BattleTimer";
 import ChallengeBrief from "@/components/ChallengeBrief";
 import PracticeWorkspace from "@/components/PracticeWorkspace";
-import { activeAttackers, attacksLeft, baseKey, battleMapUrl, battleSide, bestAttack, reservationAt, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import { activeAttackers, attacksLeft, baseKey, battleMapUrl, battleSide, bestAttack, reservationAt, spellsForBase, spellInfo } from "@/lib/battle";
 import { watchWarSnapshot } from "@/lib/war-sync";
 import useClanPresence from "@/hooks/useClanPresence";
 import { api } from "@/lib/api";
@@ -69,7 +69,7 @@ function targetIntel(war, target, uid, now) {
     stars === 3 && gain,
   ].filter(Boolean).join(" · ");
   const spells = spellsForBase(war, target).filter((spell) => spell.spell_type !== "recon")
-    .map((spell) => WAR_SPELLS[spell.spell_type]).filter(Boolean);
+    .map((spell, _, effects) => spellInfo(war, effects, spell.spell_type)).filter(Boolean);
   const orders = [
     target.battle_order && `Order · ${target.battle_order}${target.battle_order === "Hold" ? " · Wait for leader approval" : ""}`,
     target.assigned_warrior_uid === uid ? "Assigned to you" : target.tag && `Assigned to ${target.tag}`,
