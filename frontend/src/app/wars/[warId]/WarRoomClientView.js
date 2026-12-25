@@ -12,6 +12,7 @@ import { summarizeMissedActivity, watchWarSnapshot } from "@/lib/war-sync";
 import { useUser } from "@/context/UserContext";
 import { activeAttackers, attackDebrief, attacksLeft, battleActivity, battleImpact, baseKey, battleSide, bestAttack, recommendTargets, reservationAt } from "@/lib/battle";
 import { DefensePressure, DefenseReview } from "@/components/DefenseIntel";
+import ClutchMode from "@/components/ClutchMode";
 import CommandDashboard from "@/components/CommandDashboard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
@@ -287,7 +288,7 @@ export default function WarRoomClientView({ warId }) {
   const preparing = war?.status === "preparation";
   const battling = war?.status === "battle";
   const ended = war?.status === "ended";
-  const tracking = battling && (war.active_attacks?.length > 0 || war.problems.some((base) => base.reservation));
+  const tracking = battling && (Boolean(war.battle_end) || war.active_attacks?.length > 0 || war.problems.some((base) => base.reservation));
   useEffect(() => {
     if (!tracking) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -476,6 +477,7 @@ export default function WarRoomClientView({ warId }) {
           {war.status === "preparation" && war.preparation_end && <BattleTimer targetTime={war.preparation_end} label="Battle begins in" />}
         </div>
       </section>}
+      {battling && side && user && <ClutchMode key={`${warId}:${user.uid}`} war={war} side={side} user={user} roster={roster} now={now} onInspect={inspectBase} />}
       {battling && side && user && <details className="command-drawer"><summary>Command dashboard</summary>
         <CommandDashboard now={now} war={war} side={side} user={user}
         roster={roster} onInspect={inspectBase} /></details>}
