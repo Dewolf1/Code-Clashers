@@ -257,7 +257,16 @@ class EndgameRequest(BaseModel):
     steps: list[PlannedHit] = Field(default_factory=list, max_length=200)
 
 
+class MatchupBanner(BaseModel):
+    badge: str | None = None
+    elo: int | None = None
+    streak: int | None = None
+    names: list[str] = Field(default_factory=list)
+    count: int = 0
+
+
 class WarResponse(BaseModel):
+    matchup: dict[str, MatchupBanner] | None = None
     defense_review: dict[str, Any] | None = None
     spell_version: int | None = None
     arsenal: dict[str, Any] | None = None
