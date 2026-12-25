@@ -11,7 +11,7 @@ from app.services.war_engine import war_engine
 
 def plan_revision(view, clan):
     # Heartbeat renewals do not change the tactical situation.
-    snapshot = view.model_dump(mode="json", exclude={"active_attacks", "ready_warriors", "planning_revision"})
+    snapshot = view.model_dump(mode="json", exclude={"arsenal", "active_attacks", "ready_warriors", "planning_revision"})
     snapshot["presence"] = sorted((a.attacker_uid, a.target_position) for a in view.active_attacks)
     snapshot["clan"] = clan
     return sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()

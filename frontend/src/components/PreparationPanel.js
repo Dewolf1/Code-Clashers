@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Binoculars, Crosshair, FlaskConical, Shield, Trash2 } from "lucide-react";
+import { Crosshair, FlaskConical, Shield, Trash2 } from "lucide-react";
+import { BattleSpells } from "./BattleDay";
 import { api } from "@/lib/api";
 
 function CasePreview({ input, output }) {
@@ -86,17 +87,10 @@ export default function PreparationPanel({ war, target, clanId, user, roster, of
   return (
     <div className="prep-panel">
       <ProblemBrief key={target.problem_id} problemId={target.problem_id} />
+      {(enemy || war.arsenal) && <BattleSpells war={war} base={target} clanId={clanId}
+        officer={officer} offline={busy} onRefresh={onRefresh} />}
       {enemy ? <>
-        <div className="prep-tool">
-          <h3><Binoculars size={18} aria-hidden="true" /> Recon</h3>
-          {recon ? <ReconReport scan={recon} /> : <>
-            <p className="battle-muted">Reveal one defense trap on this enemy base.</p>
-            <button className="btn-secondary" type="button" disabled={busy} onClick={() => perform(
-              "recon", () => api.castSpell(war.war_id, { spell_type: "recon", target_slot: target.slot_position }),
-              (result) => result.effect_summary,
-            )}>{pending === "recon" ? "Scanning…" : "Scout defenses"}</button>
-          </>}
-        </div>
+        {recon && <div className="prep-tool"><h3>Recon report</h3><ReconReport scan={recon} /></div>}
         <div className="prep-tool">
           <h3><Crosshair size={17} aria-hidden="true" /> Attack Assignment</h3>
           <p className="battle-muted">{target.tag ? `Assigned to ${target.tag}` : "Open target"}</p>

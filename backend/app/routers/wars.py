@@ -39,6 +39,7 @@ from app.services.clan_presence import heartbeat
 from app.services.endgame import Endgame, plan_revision
 from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
+from app.services.spells import CURRENT_VERSION, arsenal, check_cast, describe, resolve_effects
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user, security
 from app.utils.firebase_admin import get_db, run_atomic
@@ -301,6 +302,7 @@ async def cancel_war_search(current_user: dict = Depends(get_current_user)):
 
 DEMO_WAR_BASELINE = {
     "war_id": "demo_war",
+    "spell_version": CURRENT_VERSION,
     "clan_a_id": "clan_alpha",
     "clan_b_id": "clan_omega",
     "clan_a_name": "ByteKnights",
@@ -585,16 +587,16 @@ async def get_war(
     return _read_war(war_id, user["uid"] if user else None)
 
 
-def _war_membership(war, uid, db):
+def _war_membership(war, uid, db, read=lambda ref: ref.get()):
     if war["war_id"] == "demo_war":
         return war["clan_a_id"], "leader", []
     if not uid:
         return None, None, []
-    user = db.collection("users").document(uid).get().to_dict() or {}
+    user = read(db.collection("users").document(uid)).to_dict() or {}
     clan_id = user.get("clan_id")
     if clan_id not in (war["clan_a_id"], war["clan_b_id"]):
         return None, None, []
-    clan = db.collection("clans").document(clan_id).get().to_dict() or {}
+    clan = read(db.collection("clans").document(clan_id)).to_dict() or {}
     members = clan.get("member_uids", [])
     return (clan_id, user.get("clan_role"), members) if uid in members else (None, None, [])
 
@@ -685,8 +687,10 @@ def _read_war(war_id: str, uid: str | None = None):
         elif view.status == WarStatus.BATTLE:
             if base.assigned_warrior_uid and not base.assignment_status:
                 base.assignment_status = "pending"
+    if uid and clan_id and view.status in (WarStatus.PREPARATION, WarStatus.BATTLE):
+        view.arsenal = arsenal(updated_data, clan_id, time.time(), previews=True)
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
-                   (view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
+                   (uid and view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
     if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
         view.planning_members = sorted(set(members))
         view.planning_revision = plan_revision(view, clan_id)
@@ -799,6 +803,7 @@ async def reset_demo_war(war_id: str):
 
     war_data["problems"] = problems
     war_data["attacks"] = sample_attacks
+    war_data["spell_version"] = CURRENT_VERSION
     war_data["spells"] = []
     war_data["active_attacks"] = []
     war_data["elo_settled"] = False
@@ -1126,6 +1131,7 @@ async def public_broadcast(war_id: str):
         "clan_a_stars": True, "clan_b_stars": True, "clan_a_destruction": True, "clan_b_destruction": True,
         "battle_end": True, "preparation_end": True, "winner_clan_id": True,
         "problems": {"__all__": {"assigned_to_clan", "slot_position", "title", "difficulty"}},
+        "spell_version": True,
         "spells": {"__all__": {"spell_id", "spell_type", "cast_by_clan", "target_slot", "created_at", "effect_summary"}},
         "attacks": True, "active_attacks": True, "contributions": True, "clan_ratings": True,
     })
@@ -1221,14 +1227,7 @@ async def cast_war_spell(
     payload: CastSpellRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    """
-    Cast Clan Castle Tactical Spell during a Clan War:
-    - "recon": Reveals 1 hidden defense trap on target enemy slot.
-    - "time_warp": Grants +500ms execution timeout buffer during attack.
-    - "defensive_wall": Fortifies friendly base, raising 1st star requirement to 60%.
-    - "rage": Relaxes 3-star optimal execution time threshold by +25%.
-    - "freeze": Neutralizes 1 defending trap on target slot for clan attacks.
-    """
+    """Commit a single cast with authorization and budget checked in the same transaction."""
     spell_type = payload.spell_type.lower().strip()
     target_slot = payload.target_slot
     effects = {
@@ -1240,7 +1239,18 @@ async def cast_war_spell(
     if spell_type != "recon" and spell_type not in effects:
         raise HTTPException(400, "Unknown spell")
 
-    def cast(war, clan, role, _members, _db):
+    ensure_seeded_wars()
+    db = get_db()
+    ref = db.collection("wars").document(war_id)
+
+    def cast(read, save):
+        war = read(ref).to_dict()
+        if not war:
+            raise HTTPException(404, "War not found")
+        clan, role, _ = _war_membership(war, current_user["uid"], db, read)
+        if not clan:
+            raise HTTPException(403, "Only participating clan members can cast spells")
+        war, _ = war_engine.update_war_lifecycle(war)
         if war["status"] not in (WarStatus.PREPARATION, WarStatus.BATTLE):
             raise HTTPException(409, "This war is no longer accepting spells")
         if spell_type == "defensive_wall":
@@ -1251,22 +1261,28 @@ async def cast_war_spell(
                          and spell["spell_type"] == spell_type and spell["target_slot"] == target_slot), None)
         if existing:
             return WarSpell(**existing), False
+        now = time.time()
+        check_cast(war, clan, spell_type, payload.revision, now)
         if spell_type == "recon":
             trap = next(iter(base.get("defense_traps", [])), None)
             summary = "Recon revealed one defense trap." if trap else "Recon found no traps at the time of the scan."
             data = {field: trap[field] for field in ("trap_name", "input", "expected_output")} if trap else None
         else:
             summary, data = effects[spell_type]
+            if war.get("spell_version"):
+                attacker = (war["clan_b_id"] if clan == war["clan_a_id"] else war["clan_a_id"]) if spell_type == "defensive_wall" else clan
+                summary = describe(resolve_effects(war, attacker, target_slot, spell_type))
 
         spell = WarSpell(
             spell_id=f"spell_{uuid.uuid4().hex[:8]}",
             spell_type=spell_type, cast_by_clan=clan, target_slot=target_slot,
-            effect_summary=summary, revealed_data=data, created_at=datetime.now(timezone.utc),
+            effect_summary=summary, revealed_data=data, created_at=datetime.fromtimestamp(now, timezone.utc),
         )
         spells.append(spell.model_dump())
+        save(ref, {"spells": spells})
         return spell, True
 
-    result, created = _update_war_tactics(war_id, current_user["uid"], cast)
+    result, created = run_atomic(db, cast)
     if created and spell_type != "recon":
         await publish_war_event(war_id, {"type": "spell_cast", "spell_type": spell_type,
                                   "target_slot": target_slot, "timestamp": time.time()})

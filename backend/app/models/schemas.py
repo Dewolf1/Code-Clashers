@@ -195,6 +195,7 @@ class WarSpell(BaseModel):
 
 
 class CastSpellRequest(BaseModel):
+    revision: str | None = None
     spell_type: str
     target_slot: int = 1
 
@@ -257,6 +258,8 @@ class EndgameRequest(BaseModel):
 
 
 class WarResponse(BaseModel):
+    spell_version: int | None = None
+    arsenal: dict[str, Any] | None = None
     planning_members: list[str] = Field(default_factory=list)
     planning_revision: str | None = None
     unused_attacks: dict[str, int] = Field(default_factory=dict)
