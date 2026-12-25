@@ -606,3 +606,37 @@ for i, n in enumerate(nums):
                 self.assertEqual(response.status_code, 201, response.text)
                 self.assertEqual(response.json()["stars_earned"], 3)
                 self.assertEqual(response.json()["third_star_time_ms"], limit / 2)
+
+    def test_private_defense_review_and_tied_authors(self):
+        from app.services.defense import trap_outcomes
+        from app.models.schemas import TestResult, SubmissionStatus
+        trap = {"input": "private-example", "expected_output": "private-answer", "trap_name": "Sentinel",
+                "slot_position": 1}
+        for name in ("beta", "alpha"):
+            self.call(name, "POST", "/defense-traps", json=trap).raise_for_status()
+        war = self.war_ref.get().to_dict()
+        base = next(b for b in war["problems"] if b["assigned_to_clan"] == war["clan_a_id"] and b["slot_position"] == 1)
+        first = base["defense_traps"][0]
+        second = {**first, "trap_id": "ally-trap", "created_by": self.warriors["mate"]}
+        base["defense_traps"].append(second)
+        hit = {"attacker_clan_id": war["clan_b_id"], "attacker_uid": self.warriors["beta"], "target_position": 1,
+               "problem_id": base["problem_id"], "submission_id": "one",
+               "stars_earned": 0, "destruction_pct": 0, "trap_outcomes": {first["trap_id"]: "failed", "ally-trap": "failed"}}
+        outcomes = trap_outcomes([first], [second], 1, [TestResult(test_case_index=1, passed=False,
+            verdict=SubmissionStatus.COMPILATION_ERROR)])
+        self.assertEqual(outcomes, {first["trap_id"]: "bypassed", "ally-trap": "unexecuted"})
+        old = {**hit, "submission_id": "old"}
+        del old["trap_outcomes"]
+        self.war_ref.update({"problems": war["problems"], "status": "battle", "attacks": [hit, hit, old]})
+        self.assertIsNone(self.call("mate").json()["defense_review"])
+        self.war_ref.update({"status": "ended", "elo_settled": True})
+        report = self.call("mate").json()["defense_review"]
+        self.assertEqual(report["winners"], sorted([self.warriors["alpha"], self.warriors["mate"]]))
+        self.assertEqual((report["missing"], report["stops"]), (1, 1))
+        self.assertTrue(all(t["failed"] == 1 for t in report["traps"]))
+        self.assertNotIn("private-example", str(report))
+        self.assertEqual(self.call("beta").json()["defense_review"]["winners"], [])
+        self.assertIsNone(self.client.get(self.url).json()["defense_review"])
+        broadcast = self.client.get(self.url + "/broadcast").json()
+        self.assertNotIn("defense_review", broadcast)
+        self.assertNotIn("trap_outcomes", str(broadcast))

@@ -687,6 +687,9 @@ def _read_war(war_id: str, uid: str | None = None):
         elif view.status == WarStatus.BATTLE:
             if base.assigned_warrior_uid and not base.assignment_status:
                 base.assignment_status = "pending"
+    if uid and clan_id and view.status == WarStatus.ENDED:
+        from app.services.defense import defense_review
+        view.defense_review = defense_review(updated_data, clan_id)
     if uid and clan_id and view.status in (WarStatus.PREPARATION, WarStatus.BATTLE):
         view.arsenal = arsenal(updated_data, clan_id, time.time(), previews=True)
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
