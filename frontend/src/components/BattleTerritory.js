@@ -73,7 +73,7 @@ export default function BattleTerritory({ war, pings = [], territoryName, now, i
             ? base.defense_traps.length ? `${base.defense_traps.length} armed` : "Unarmed"
             : assignment ? "Assigned" : playerSide ? "Open" : "Base";
           return (
-            <button key={key} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key || recentBases?.has(key)}
+            <button key={key} data-base-key={key} data-enchanted={spellNames.length > 0} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key || recentBases?.has(key)}
               data-attacked={attackers.length > 0} data-filter-match={filtering ? Boolean(matches) : undefined}
               aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}${ping ? `, ${signalText}` : ""}${matches ? ", filter match" : ""}`}
               onClick={() => onSelect(key)}>

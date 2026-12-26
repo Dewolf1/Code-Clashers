@@ -18,6 +18,7 @@ import CommandDashboard from "@/components/CommandDashboard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
 import StarRating from "@/components/StarRating";
+import BattleCamera from "@/components/BattleCamera";
 import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
 import WarChatHUD from "@/components/WarChatHUD";
 import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
@@ -548,9 +549,9 @@ export default function WarRoomClientView({ warId }) {
           {battling && mapFilter !== "all" && !hasFilterMatches && (
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
-          <div className="battle-field__terrain">
+          <BattleCamera large={war.war_size >= 10} selected={targetKey}>
             {["a", "b"].map((team) => <BattleTerritory pings={canPing ? pings : undefined} impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
-          </div>
+          </BattleCamera>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
             <button type="button" aria-label="Refresh battlefield" title="Refresh battlefield" onClick={() => setRevision((value) => value + 1)}><RotateCw size={16} /></button>
