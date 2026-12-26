@@ -1,0 +1,22 @@
+.camera-tools { display:flex; align-items:center; justify-content:flex-end; gap:6px; padding:5px 10px; background:#121922; font:600 .78rem var(--font-outlier); }
+.camera-tools span { min-width:48px; text-align:center; color:#ffda9d; }
+.camera-tools button { display:flex; gap:6px; align-items:center; justify-content:center; min-width:40px; min-height:40px; padding:6px 10px; background:#202935; border:1px solid #495364; border-radius:7px; }
+.camera-tools button:disabled { opacity:.45; }
+.camera-window { overflow:auto; max-height:65dvh; scrollbar-width:thin; scrollbar-color:#997449 #151c26; user-select:none; }
+.camera-window .battle-node__crest { position:relative; z-index:1; }
+.camera-window .battle-node__crest:not(:has([data-damage="ruined"]))::before { content:""; position:absolute; top:-7px; right:6px; width:14px; height:15px; background:var(--territory); clip-path:polygon(0 0,100% 22%,14% 48%,14% 100%,0 100%); }
+.camera-window [data-enchanted="true"] .battle-node__crest { box-shadow:0 0 12px #bda4ffac, inset 0 0 8px #bda4ff75; }
+.camera-routes { pointer-events:none; position:absolute; inset:0; width:100%; height:100%; }
+.camera-routes path { fill:none; stroke:var(--territory); stroke-width:2; stroke-dasharray:7 8; opacity:.8; }
+.camera-overview { display:block; position:relative; width:min(240px,88%); height:74px; margin:8px auto; background:linear-gradient(90deg,#38291f 50%,#152e3d 50%); border:1px solid #776346; border-radius:5px; overflow:hidden; cursor:crosshair; }
+.camera-overview i { position:absolute; width:6px; height:6px; transform:translate(-50%,-50%); background:var(--territory); border-radius:50%; }
+.camera-overview [data-live="true"] { background:#ff6539; box-shadow:0 0 6px #ff6539; }
+.camera-overview [data-selected="true"] { outline:2px solid white; outline-offset:1px; }
+.camera-overview span { position:absolute; border:1px solid #ffdfae; background:#ffe3af12; }
+@media (prefers-reduced-motion:no-preference) {
+  .camera-window { scroll-behavior:smooth; }
+  .camera-routes path { animation:route-travel 1s linear infinite; }
+  @keyframes route-travel { to { stroke-dashoffset:-30; } }
+  .camera-window .battle-field__terrain::after { content:""; pointer-events:none; position:absolute; inset:0; background:radial-gradient(circle,#ffe09988 1px,transparent 2px) 0 0/145px 118px,radial-gradient(circle,#ffbd6888 1px,transparent 2px) 0 0/203px 172px; animation:map-embers 14s linear infinite; }
+  @keyframes map-embers { to { background-position:0 -118px,0 -172px; } }
+}
