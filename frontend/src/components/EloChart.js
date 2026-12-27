@@ -27,7 +27,7 @@ export default function EloChart({ history }) {
 
   return <figure className="rank-chart">
     <figcaption><span>{competitiveDate(point.timestamp) || "Starting rating"}</span>
-      <strong>{point.elo} ELO {point.delta !== null && <small data-direction={Math.sign(point.delta)}>{signedRating(point.delta)}</small>}</strong>
+      <strong>{point.elo} ELO {Number.isFinite(point.delta) && <small data-direction={Math.sign(point.delta)}>{signedRating(point.delta)}</small>}</strong>
     </figcaption>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`ELO history from ${ratings[0]} to ${ratings[last]}`}>
       <defs><linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox">
