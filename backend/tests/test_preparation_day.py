@@ -412,8 +412,12 @@ for i, n in enumerate(nums):
         ]})
         guest = self.client.get(self.url + "/broadcast")
         guest.raise_for_status()
+        public_state = guest.json()
+        guest_time = datetime.fromisoformat(public_state.pop("server_now"))
         for name in ("alpha", "mate", "beta", "outsider"):
-            self.assertEqual(self.call(name, "GET", "/broadcast").json(), guest.json())
+            snapshot = self.call(name, "GET", "/broadcast").json()
+            self.assertGreaterEqual(datetime.fromisoformat(snapshot.pop("server_now")), guest_time)
+            self.assertEqual(snapshot, public_state)
         self.assertEqual([spell["spell_type"] for spell in guest.json()["spells"]], ["rage"])
         for field in ("secret", "battle_order", "reservation", "assigned_warrior_uid", "defense_traps",
                       "planning_members", "plan_version", "ready_warriors", "revealed_data", "tag"):

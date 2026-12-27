@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Crown, Maximize, Minimize, Radio } from "lucide-react";
+import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory from "./BattleTerritory";
 import BattleTimer from "./BattleTimer";
 import SoundToggle from "./SoundToggle";
@@ -223,10 +224,12 @@ function Battlefield({ war, status, impact, focus }) {
           {spellsForBase(war, base).map((spell) => <span key={spell.spell_id}> · {WAR_SPELLS[spell.spell_type]?.name}</span>)}
         </> : "Select a base to inspect"}</div>
       </div>
-      <div ref={map} className="battle-field__terrain">
-        {["a", "b"].map((side) => <BattleTerritory key={side} side={side} war={war} now={now} impact={impact}
-          selected={selected} onSelect={inspect} showBattleIntel territoryName={war[`clan_${side}_name`]} />)}
-      </div>
+      <BattleEnvironment war={war}>
+        <div ref={map} className="battle-field__terrain">
+          {["a", "b"].map((side) => <BattleTerritory key={side} side={side} war={war} now={now} impact={impact}
+            selected={selected} onSelect={inspect} showBattleIntel territoryName={war[`clan_${side}_name`]} />)}
+        </div>
+      </BattleEnvironment>
       <aside className="cast-events" aria-label="Recent action">
         {active.slice(0, 2).map((item) => <button key={item.id} onClick={() => inspect(item.key)}>
           <strong>{item.name} attacking</strong> {territory(war, item.key)}

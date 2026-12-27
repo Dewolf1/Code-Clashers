@@ -39,7 +39,38 @@ class SoundEngine {
         // The in-memory preference still applies for the current page.
       }
     }
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("coc:sound-change"));
     return this.isMuted;
+  }
+
+  // A quiet loop of filtered noise gives each landscape its own wind texture.
+  startWind(frequency) {
+    if (this.isMuted) return;
+    try {
+      this.initContext();
+      if (!this.ctx) return;
+      const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      const source = this.ctx.createBufferSource();
+      const filter = this.ctx.createBiquadFilter();
+      const volume = this.ctx.createGain();
+      source.buffer = buffer;
+      source.loop = true;
+      filter.type = "lowpass";
+      filter.frequency.value = frequency;
+      volume.gain.value = 0.045;
+      source.connect(filter).connect(volume).connect(this.ctx.destination);
+      source.start();
+      return () => {
+        source.stop();
+        source.disconnect();
+        filter.disconnect();
+        volume.disconnect();
+      };
+    } catch {
+      // Audio can be unavailable on a spectator display.
+    }
   }
 
   getMuted() {

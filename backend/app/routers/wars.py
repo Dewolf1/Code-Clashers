@@ -662,7 +662,7 @@ def _read_war(war_id: str, uid: str | None = None):
                 row["rating"] = _archived_rating(db, "users", row["uid"], war_id)
     _expire_reservations(updated_data)
     updated_data["active_attacks"] = _live_attacks(updated_data)
-    view = WarResponse(**{**updated_data, "trap_capacity": TRAP_CAPACITY,
+    view = WarResponse(**{**updated_data, "server_now": datetime.now(timezone.utc), "trap_capacity": TRAP_CAPACITY,
                           "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
     clan_id, _, members = _war_membership(updated_data, uid, db)
     if view.status == WarStatus.BATTLE and war_id != "demo_war":
@@ -1135,7 +1135,7 @@ async def public_broadcast(war_id: str):
         "war_id": True, "status": True, "war_size": True,
         "clan_a_id": True, "clan_b_id": True, "clan_a_name": True, "clan_b_name": True,
         "clan_a_stars": True, "clan_b_stars": True, "clan_a_destruction": True, "clan_b_destruction": True,
-        "battle_end": True, "preparation_end": True, "winner_clan_id": True,
+        "server_now": True, "battle_start": True, "battle_end": True, "preparation_end": True, "winner_clan_id": True,
         "problems": {"__all__": {"assigned_to_clan", "slot_position", "title", "difficulty"}},
         "spell_version": True,
         "spells": {"__all__": {"spell_id", "spell_type", "cast_by_clan", "target_slot", "created_at", "effect_summary"}},
