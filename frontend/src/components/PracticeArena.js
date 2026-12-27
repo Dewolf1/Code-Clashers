@@ -100,7 +100,7 @@ function PracticeCatalog({ uid, loading }) {
   const query = params.get("q") || "";
   const difficulty = DIFFICULTIES.includes(params.get("difficulty")) ? params.get("difficulty") : "";
   const progressFilter = ["solved", "unsolved"].includes(params.get("status")) ? params.get("status") : "";
-  const hasFilters = Boolean(query || difficulty || progressFilter);
+  const hasFilters = Boolean(query || difficulty || progressFilter || savedOnly);
   const current = catalog?.retry === retry ? catalog : null;
   const progressEntries = progress?.uid === uid ? progress?.entries || [] : [];
   const byChallenge = new Map(progressEntries.map((item) => [item.problem_id, item]));
@@ -125,7 +125,7 @@ function PracticeCatalog({ uid, loading }) {
   }
 
   function clearFilters() {
-    updateFilters({ q: "", difficulty: "", status: "" });
+    updateFilters({ q: "", difficulty: "", status: "", saved: "" });
     searchInput.current?.focus();
   }
 
