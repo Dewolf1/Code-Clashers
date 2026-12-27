@@ -121,7 +121,29 @@ it("clears search, difficulty and progress with the keyboard and preserves other
   expect(window.location.search + window.location.hash).toBe("?source=home#catalog");
 });
 
-it("preserves the Saved view when clearing the other filters", async () => {
+it("counts Saved as a filter and clearing filters also leaves the Saved view", async () => {
+  window.history.replaceState(null, "", "/problems?saved=1");
+  localStorage.setItem("coc:practice:bookmarks:ember", JSON.stringify(["sum"]));
+  const user = userEvent.setup();
+  render(<PracticeArena />);
+  await screen.findByRole("link", { name: /Two Sum/ });
+  expect(screen.queryByRole("link", { name: /Palindrome/ })).toBeNull();
+
+  // Saved on its own is enough to offer Clear filters.
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+  screen.getByRole("link", { name: /Palindrome/ });
+  expect(savedFilter().getAttribute("aria-pressed")).toBe("false");
+  expect(window.location.search).toBe("");
+  // The bookmark itself is kept, and focus returns to search as before.
+  expect(bookmark("Two Sum").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(
+    screen.getByRole("searchbox", { name: "Search challenges" }),
+  );
+  expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+});
+
+it("clears Saved together with a search term", async () => {
   window.history.replaceState(null, "", "/problems?saved=1&q=missing");
   localStorage.setItem("coc:practice:bookmarks:ember", JSON.stringify(["sum"]));
   const user = userEvent.setup();
@@ -130,9 +152,9 @@ it("preserves the Saved view when clearing the other filters", async () => {
 
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
   screen.getByRole("link", { name: /Two Sum/ });
-  expect(screen.queryByRole("link", { name: /Palindrome/ })).toBeNull();
-  expect(savedFilter().getAttribute("aria-pressed")).toBe("true");
-  expect(window.location.search).toBe("?saved=1");
+  screen.getByRole("link", { name: /Palindrome/ });
+  expect(savedFilter().getAttribute("aria-pressed")).toBe("false");
+  expect(window.location.search).toBe("");
 });
 
 it("shows a Go-only draft for the current warrior only", async () => {
