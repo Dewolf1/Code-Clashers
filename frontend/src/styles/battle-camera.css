@@ -17,6 +17,4 @@
   .camera-window { scroll-behavior:smooth; }
   .camera-routes path { animation:route-travel 1s linear infinite; }
   @keyframes route-travel { to { stroke-dashoffset:-30; } }
-  .camera-window .battle-field__terrain::after { content:""; pointer-events:none; position:absolute; inset:0; background:radial-gradient(circle,#ffe09988 1px,transparent 2px) 0 0/145px 118px,radial-gradient(circle,#ffbd6888 1px,transparent 2px) 0 0/203px 172px; animation:map-embers 14s linear infinite; }
-  @keyframes map-embers { to { background-position:0 -118px,0 -172px; } }
 }

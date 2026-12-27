@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Crosshair, Film, Link2, Pause, Play, SkipBack, SkipForward, Sparkles, Swords } from "lucide-react";
 import { api } from "@/lib/api";
 import { baseKey, bestAttack, replayTimeline, battleMapUrl, replayFrame, replayUrl, spellsForBase, WAR_SPELLS } from "@/lib/battle";
+import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory from "./BattleTerritory";
 import StarRating from "./StarRating";
 import "@/styles/war-archive.css";
@@ -167,10 +168,12 @@ export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl }) 
       <div className="replay-layout">
         <section className="battle-field" aria-label="Replay battlefield">
           <div className="battle-field__bar"><strong>Battlefield</strong><span>{step ? `Action ${step}` : "Opening position"}</span></div>
-          <div className="battle-field__terrain">
-            {["a", "b"].map((side) => <BattleTerritory key={side} war={frame} side={side} selected={selected}
-              latest={event?.base && baseKey(event.base, war)} onSelect={(key) => setSelection({ step, key })} />)}
-          </div>
+          <BattleEnvironment war={war} replayAt={event?.at ?? (Date.parse(war.battle_start || war.preparation_end) || 0)}>
+            <div className="battle-field__terrain">
+              {["a", "b"].map((side) => <BattleTerritory key={side} war={frame} side={side} selected={selected}
+                latest={event?.base && baseKey(event.base, war)} onSelect={(key) => setSelection({ step, key })} />)}
+            </div>
+          </BattleEnvironment>
         </section>
         <aside className="replay-intel">
           <ActionDetails event={event} war={war} />

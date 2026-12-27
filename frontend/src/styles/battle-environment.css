@@ -1,0 +1,28 @@
+.war-landscape { min-width: 0; --shade: #11182472; --horizon: #584550; --particle: #ffb3659c; --drift: -120px; }
+.war-landscape[data-theme="volcanic"] { --scene: url("/environments/volcanic.webp"); }
+.war-landscape[data-theme="frozen"] { --scene: url("/environments/frozen.webp"); --horizon: #3d617a; --particle: #dfedffa6; --drift: 120px; }
+.war-landscape[data-theme="forest"] { --scene: url("/environments/forest.webp"); --horizon: #37564b; --particle: #e5ec8496; }
+.war-landscape[data-theme="desert"] { --scene: url("/environments/desert.webp"); --horizon: #806147; --particle: #fcd7ab80; --drift: 0px; }
+.war-landscape[data-light="Moonlight"] { --shade: #101e4da1; }
+.war-landscape[data-light="Dusk"], .war-landscape[data-light="Afterglow"] { --shade: #44203785; }
+.war-landscape[data-light="First light"] { --shade: #39304865; }
+.war-landscape .battle-field__terrain {
+  background: linear-gradient(var(--shade), #0a10197a 55%, #0a1019ad), var(--scene) center / cover, linear-gradient(var(--horizon), #101924);
+  isolation: isolate;
+}
+.landscape-strip { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px 12px; background:#111922; color:#edf1f7; }
+.landscape-strip div { margin-right:auto; }
+.landscape-strip strong, .landscape-strip small { display:block; }
+.landscape-strip small { color:#bac5cf; font-size:.74rem; }
+.landscape-strip button { padding:7px 10px; min-height:36px; border:1px solid #586270; border-radius:5px; font-size:.78rem; }
+.landscape-strip button[aria-pressed=true] { background:#493e2b; border-color:#d7ab66; color:#ffe2ad; }
+.war-landscape[data-low=true] .battle-field__terrain { --scene: linear-gradient(transparent, transparent); }
+.war-landscape .battle-field__terrain::after { content:none; }
+@media (prefers-reduced-motion:no-preference) {
+  .war-landscape[data-low=false]:is([data-light="Daylight"],[data-light="Moonlight"],[data-light="Dusk"]) .battle-field__terrain::after {
+    content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+    background:radial-gradient(circle,var(--particle) 1px,transparent 2px) 0 0 / 160px 120px;
+    animation:landscape-drift 16s linear infinite;
+  }
+  @keyframes landscape-drift { to { background-position:160px var(--drift); } }
+}

@@ -266,6 +266,7 @@ class MatchupBanner(BaseModel):
 
 
 class WarResponse(BaseModel):
+    server_now: datetime | None = None
     matchup: dict[str, MatchupBanner] | None = None
     defense_review: dict[str, Any] | None = None
     spell_version: int | None = None
