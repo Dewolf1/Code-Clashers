@@ -1,0 +1,12 @@
+.strategy-board { display:block; border:1px solid var(--battle-line); background:linear-gradient(135deg,#212632,#141a22); }
+.strategy-heading { display:flex; width:100%; align-items:center; justify-content:space-between; gap:1rem; text-align:left; font-weight:700; }
+.strategy-heading span,.strategy-body legend { color:var(--battle-gold); }
+.strategy-body fieldset { min-width:0; padding:.8rem 0; border:0; border-top:1px solid var(--battle-line); }
+.strategy-body label,.strategy-targets small { display:block; }
+.strategy-body input,.strategy-body textarea { display:block; width:100%; background:#101722; color:#fff; border:1px solid #647183; padding:.5rem; margin:.25rem 0 .6rem; }
+.strategy-actions,.strategy-targets { display:flex; flex-wrap:wrap; gap:.4rem; margin:.6rem 0; }
+.strategy-body button { padding:.45rem .7rem; border:1px solid #586373; border-radius:.35rem; }
+.strategy-body button[aria-pressed=true] { color:#ffdc99; border-color:#c9a35c; background:#3c3427; }
+.strategy-body button:disabled { opacity:.6; }
+.strategy-body ol { list-style:decimal; padding-left:1.6rem; }
+.strategy-notes { white-space:pre-wrap; overflow-wrap:anywhere; }

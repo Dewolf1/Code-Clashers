@@ -399,6 +399,55 @@ for i, n in enumerate(nums):
         self.assertEqual(user.get().to_dict(), before)
         self.assertEqual(self.call("mate").json()["unused_attacks"], archived["unused_attacks"])
 
+    def test_strategy_publication_and_clan_privacy(self):
+        def board(name, **payload):
+            return self.call(name, "PUT" if payload else "GET", "/strategy", json=payload or None)
+
+        draft = dict(action="save", revision=0, name="Northern gate", notes="Private rally",
+                     routes=[dict(slot=1, uid=self.warriors["mate"], version=0)])
+        self.assertEqual(board("outsider").status_code, 403)
+        self.assertEqual(board("mate", **draft).status_code, 403)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: board("alpha", **draft), range(2)))
+        self.assertEqual(sorted(r.status_code for r in results), [200, 409])
+        saved = board("alpha").json()["drafts"][0]
+        self.assertEqual(board("mate").json()["drafts"], [])
+        self.assertEqual(board("beta").json()["drafts"], [])
+        with self.client.websocket_connect(self.url + "/clan-comms") as ws:
+            ws.send_json({"token": self.warriors["mate"]})
+            ws.receive_json()
+            board("alpha", action="publish", revision=1, draft_id=saved["id"]).raise_for_status()
+            self.assertIn("Northern gate", ws.receive_json()["text"])
+        self.assertEqual(self.base("alpha", "b")["assigned_warrior_uid"], self.warriors["mate"])
+        member = board("mate").json()["published"]
+        self.assertEqual(member["notes"], "Private rally")
+        for _ in range(2):
+            ack = board("mate", action="acknowledge", revision=member["revision"])
+            self.assertEqual(ack.json()["published"]["acknowledged"], [self.warriors["mate"]])
+        self.assertIsNone(board("beta").json()["published"])
+        for url in (self.url, self.url + "/broadcast"):
+            self.assertNotIn("Private rally", self.client.get(url).text)
+        self.war_ref.update({"status": "ended", "elo_settled": True})
+        self.assertEqual(board("alpha").status_code, 409)
+
+    def test_strategy_rechecks_role_claims_and_attack_budget(self):
+        self.war_ref.update({"status": "battle"})
+        data = dict(action="save", revision=0, name="Sweep",
+                    routes=[dict(slot=1, uid=self.warriors["alpha"], version=0)])
+        saved = self.call("alpha", "PUT", "/strategy", json=data).json()["drafts"][0]
+        publish = dict(action="publish", revision=1, draft_id=saved["id"])
+        def publish_as_leader():
+            return self.call("alpha", "PUT", "/strategy", json=publish)
+        self.plan("mate", "reserve").raise_for_status()
+        self.assertIn("reserved", publish_as_leader().text)
+        self.plan("mate", "release", 1).raise_for_status()
+        self.assertIn("changed", publish_as_leader().text)
+        self.war_ref.update({"attacks": [{"attacker_uid": self.warriors["alpha"]}] * 2})
+        self.assertIn("attacks remaining", publish_as_leader().text)
+        get_db().collection("users").document(self.warriors["alpha"]).update({"clan_role": "member"})
+        self.assertEqual(publish_as_leader().status_code, 403)
+        self.assertIsNone(self.call("mate", "GET", "/strategy").json()["published"])
+
     def test_broadcast_is_public_for_both_clans_and_guests(self):
         self.war_ref.update({"status": "battle"})
         self.plan("mate", "reserve").raise_for_status()
