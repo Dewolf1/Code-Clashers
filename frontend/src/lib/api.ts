@@ -72,6 +72,8 @@ export const api = {
 
   // Clans
   listClans: () => request("/clans"),
+  getClanHall: (id: string) => request(`/clans/${encodeURIComponent(id)}/hall`, {cache:"no-store"}),
+  equipClanHonor: (id: string, item: string) => request(`/clans/${encodeURIComponent(id)}/hall/equip/${encodeURIComponent(item)}`, {method:"PUT"}),
   getClan: (clanId: string) => request(`/clans/${clanId}`),
   createClan: (payload: Record<string, unknown>) => request("/clans", { method: "POST", body: JSON.stringify(payload) }),
   joinClan: (clanId: string) => request(`/clans/${clanId}/join`, { method: "POST" }),

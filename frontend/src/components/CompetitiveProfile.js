@@ -8,6 +8,7 @@ import { battleMapUrl } from "@/lib/battle";
 import { competitiveDate, rankProgress } from "@/lib/rank";
 import { Regalia, Insignia } from "./Regalia";
 import { useUser } from "@/context/UserContext";
+import ClanHall from "./ClanHall";
 import EloChart from "./EloChart";
 import { RankBadge, RankCrest, RatingDelta } from "./RankIdentity";
 import "@/styles/competition.css";
@@ -113,6 +114,7 @@ export default function CompetitiveProfile({ identity, clan = false }) {
           <div><dt>War wins</dt><dd>{profile.wars_won}</dd></div>
           <div><dt>{clan ? "Clan members" : "Stars earned"}</dt><dd>{clan ? profile.member_count : profile.total_stars}</dd></div>
         </dl>
+        {clan && <ClanHall key={identity} clanId={identity} user={user} />}
         <div className="rank-profile-layout">
           <ProfileHistory history={profile.history} rating={profile.elo_rating} />
           <NextRank profile={profile} />

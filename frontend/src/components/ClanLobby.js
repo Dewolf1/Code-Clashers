@@ -271,6 +271,7 @@ export default function ClanLobby() {
           <div><small>Clan rating</small><strong>{clan.clan_elo} ELO</strong></div>
           <div><small>War record</small><strong>{clan.wars_won}W · {clan.wars_lost}L · {clan.wars_drawn}D</strong></div>
           <div><small>Your role</small><strong>{lobby.player.clan_role}</strong></div>
+          <Link className="battle-text-link" href={`/clans/${encodeURIComponent(clan.clan_id)}#hall-of-fame`}>Hall of Fame →</Link>
           <Link className="battle-text-link" href="/wars/history"><Flag size={16} aria-hidden="true" /> War history</Link>
         </div>
         <div className="lobby-layout">

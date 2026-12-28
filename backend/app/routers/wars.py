@@ -37,6 +37,7 @@ from app.models.schemas import (
     WarStatus,
 )
 from app.services.clan_presence import heartbeat
+from app.services.clan_hall import TROPHIES, war_honors
 from app.services.endgame import Endgame, plan_revision
 from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
@@ -550,6 +551,7 @@ def _settle_war_elo(db, war, read, save):
             war["clan_ratings"][cid] = rating
             changes = {
                 "clan_elo": new,
+                "clan_trophies": clan.get("clan_trophies", 0) + TROPHIES["win" if winner == cid else "draw" if winner is None else "loss"],
                 "elo_history": [*(clan.get("elo_history") or []), build_elo_snapshot(ended_at, new, new - old, war["war_id"])],
                 "wars_won": clan.get("wars_won", 0) + int(winner == cid),
                 "war_win_streak": clan.get("war_win_streak", 0) + 1 if winner == cid else 0,
@@ -587,6 +589,8 @@ def _settle_war_elo(db, war, read, save):
             })
 
     war["contributions"] = sorted(contributions.values(), key=lambda row: (-row["stars"], -row["scoring_bases"], row["name"]))
+
+    war["hall_awards"] = {cid: war_honors(war, cid) for cid in clan_ids}
 
 
 @router.get("/{war_id}", response_model=WarResponse)

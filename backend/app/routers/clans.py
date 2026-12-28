@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.config import settings
 from app.models.schemas import ClanCreate, ClanResponse, ClanRole
+from app.services.clan_hall import clan_hall, hall_records
 from app.services.elo import ensure_user_profile
 from app.utils.auth import get_current_user
-from app.utils.firebase_admin import get_db
+from app.utils.firebase_admin import get_db, run_atomic
 
 router = APIRouter()
 
@@ -226,3 +227,36 @@ async def leave_clan(
         return {"status": "left", "clan_id": clan_id}
 
     return _write_membership(db, leave)
+
+@router.get("/{clan_id}/hall")
+def get_clan_hall(clan_id: str):
+    db = get_db()
+    clan = db.collection("clans").document(clan_id).get().to_dict()
+    if not clan:
+        raise HTTPException(404, "Clan not found")
+    return clan_hall(hall_records(db, clan_id), clan.get("hall_equipped"))
+
+
+@router.put("/{clan_id}/hall/equip/{item_id}")
+def equip_clan_honor(clan_id: str, item_id: str, user: dict = Depends(get_current_user)):
+    db = get_db()
+    ref = db.collection("clans").document(clan_id)
+    records = hall_records(db, clan_id)
+
+    def equip(read, save):
+        clan = read(ref).to_dict()
+        profile = read(db.collection("users").document(user["uid"])).to_dict() or {}
+        if not clan:
+            raise HTTPException(404, "Clan not found")
+        if (user["uid"] not in clan.get("member_uids", []) or profile.get("clan_id") != clan_id
+                or profile.get("clan_role") not in ("leader", "elder")):
+            raise HTTPException(403, "Only clan leaders and elders can equip an honor")
+        hall = clan_hall(records, clan.get("hall_equipped"))
+        item = next((item for item in hall["items"] if item["id"] == item_id), None)
+        if not item or not item["unlocked"]:
+            raise HTTPException(409, "This honor is unavailable or still locked")
+        hall["equipped"][item["slot"]] = item_id
+        save(ref, {"hall_equipped": hall["equipped"]})
+        return hall
+
+    return run_atomic(db, equip)
