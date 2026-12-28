@@ -1,0 +1,22 @@
+.clan-hall { margin-top:1rem; scroll-margin-top:5rem; }
+.clan-hall h3 { color:#f0d9ac; font-weight:700; }
+.clan-hall p,.clan-hall small { color:#c1cad5; }
+.clan-hall small { display:block; }
+.clan-hall__armory { display:grid; grid-template-columns:minmax(140px,.8fr) 1fr; gap:1rem; align-items:center; margin:1rem 0; }
+.clan-hall__scene { display:grid; place-items:center; min-height:180px; background:linear-gradient(#11203354,#071321c9),url("/environments/frozen.webp") center/cover,#202f40; border:1px solid #586477; border-radius:8px; }
+.clan-hall__fort { position:relative; color:#c0cdd7; }
+.clan-hall__keep { width:88px; height:88px; fill:#243344; stroke-width:1.1; }
+[data-castle="citadel"] .clan-hall__keep { fill:#735a33; color:#ffda85; }
+.clan-hall__flag,.clan-hall__crown,.clan-hall__flame,.clan-hall__cup { position:absolute; }
+.clan-hall__flag { top:-14px; left:5px; color:#c77364; fill:#813e37; }
+[data-banner="aurora"] .clan-hall__flag { color:#97f8ee; fill:#347586; }
+.clan-hall__crown { top:-16px; left:34px; color:#ffdc90; }
+.clan-hall__flame { bottom:4px; left:-22px; color:#ffc26b; fill:#b65425; }
+.clan-hall__cup { bottom:3px; right:-23px; color:#ffe0a1; }
+.clan-hall progress { width:100%; accent-color:#d9ac60; }
+.clan-hall__items { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0; }
+.clan-hall__items button,.clan-hall select { padding:.5rem .75rem; background:#1c2835; border:1px solid #4c5e71; border-radius:5px; }
+.clan-hall__items button[aria-pressed=true] { border-color:#e1b66e; }
+.clan-hall__records li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; border-top:1px solid #344556; padding:.75rem 0; }
+.clan-hall__records a { color:#ffdc96; }
+@media(max-width:540px) { .clan-hall__armory { grid-template-columns:1fr; } }
