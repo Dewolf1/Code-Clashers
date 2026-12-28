@@ -681,6 +681,10 @@ async def submit_code(
                 "submission_id": sub_id, "submitted_at": now.isoformat(),
             }
             from app.services.defense import trap_outcomes
+            attack_entry["active_modifiers"] = [kind for kind, active in (
+                ("time_warp", effects["time_bonus"]), ("rage", effects["rage"]),
+                ("freeze", effects["skip_trap"]), ("defensive_wall", effects["minimum"] > 0.50),
+            ) if active]
             attack_entry["trap_outcomes"] = trap_outcomes(
                 bypassed, traps_to_inject, len(test_cases) - len(traps_to_inject), test_results)
             war["attacks"] = [*war.get("attacks", []), attack_entry]

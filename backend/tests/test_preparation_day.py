@@ -659,6 +659,26 @@ for i, n in enumerate(nums):
                 self.assertEqual(response.status_code, 201, response.text)
                 self.assertEqual(response.json()["stars_earned"], 3)
                 self.assertEqual(response.json()["third_star_time_ms"], limit / 2)
+                modifiers = self.war_ref.get().to_dict()["attacks"][-1]["active_modifiers"]
+                self.assertEqual(set(modifiers), {"time_warp", "rage", "defensive_wall"} | ({"freeze"} if legacy else set()))
+                self.assertNotIn("active_modifiers", self.client.get(self.url + "/broadcast").text)
+
+    def test_spell_review_versioned_cost_and_observed_outcomes(self):
+        from app.services.defense import spell_review
+        war = self.war_ref.get().to_dict()
+        a, b = war["clan_a_id"], war["clan_b_id"]
+        first = {"submission_id": "1", "attacker_clan_id": a, "stars_earned": 2,
+                 "active_modifiers": ["rage", "defensive_wall"]}
+        war.update(spell_version=1, spells=[{"cast_by_clan": a, "spell_type": "recon"},
+                   {"cast_by_clan": b, "spell_type": "defensive_wall"}], attacks=[first, first,
+                   {"submission_id": "2", "attacker_clan_id": b, "stars_earned": 1}])
+        for clan, cost, kind in ((a, 10, "rage"), (b, 25, "defensive_wall")):
+            report = spell_review(war, clan)
+            self.assertEqual(report["mana_spent"], cost)
+            self.assertEqual(report["outcomes"], {kind: {"attempts": 1, "stars": 2}})
+            self.assertEqual(report["missing"], 1)
+        for version in (None, 99):
+            self.assertIsNone(spell_review({**war, "spell_version": version}, a)["mana_spent"])
 
     def test_private_defense_review_and_tied_authors(self):
         from app.services.defense import trap_outcomes

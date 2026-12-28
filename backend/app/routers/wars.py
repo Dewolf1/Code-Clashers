@@ -380,7 +380,14 @@ def _archived_contributions(war):
     metrics = ("attacks", "scoring_bases", "stars")
     if ledger and all(row.get("name") and all(row.get(key) is not None for key in metrics) for row in ledger):
         return ledger
-    valid = [hit for hit in war.get("attacks", []) if hit.get("attacker_uid") and hit.get("attacker_clan_id")]
+    valid = []
+    seen = set()
+    for hit in war.get("attacks", []):
+        key = hit.get("submission_id")
+        if not hit.get("attacker_uid") or not hit.get("attacker_clan_id") or (key and key in seen):
+            continue
+        seen.add(key)
+        valid.append(hit)
     computed = war_engine.war_contributions({**war, "attacks": valid})
     if not ledger:
         return computed
@@ -692,8 +699,9 @@ def _read_war(war_id: str, uid: str | None = None):
             if base.assigned_warrior_uid and not base.assignment_status:
                 base.assignment_status = "pending"
     if uid and clan_id and view.status == WarStatus.ENDED:
-        from app.services.defense import defense_review
+        from app.services.defense import defense_review, spell_review
         view.defense_review = defense_review(updated_data, clan_id)
+        view.defense_review["spells"] = spell_review(updated_data, clan_id)
     if uid and clan_id and view.status in (WarStatus.PREPARATION, WarStatus.BATTLE):
         view.arsenal = arsenal(updated_data, clan_id, time.time(), previews=True)
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or

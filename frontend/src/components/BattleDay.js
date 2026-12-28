@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Activity, Binoculars, Clock3, Film, Flag, Shield, Snowflake, Sparkles, Swords, Trophy, Zap } from "lucide-react";
+import WarAnalytics from "./WarAnalytics";
 import { efficiency, Opportunities, PersonalPerformance, WarHighlights } from "./WarPerformance";
 import ClanPresence, { activityFor, useRosterClock } from "./ClanPresence";
 import StarRating from "./StarRating";
@@ -338,6 +339,7 @@ export function WarResults({ war, playerSide, playerUid, linkToReplay = replayUr
             {war[`clan_${team}_name`]}
           </button>)}
         </div>
+        <WarAnalytics war={war} side={side} linkToReplay={linkToReplay} />
         <Opportunities war={war} clanId={clanId} />
         {rows.length ? <div className="war-ledger__scroll"><table>
           <thead><tr><th scope="col">Warrior</th><th scope="col">Attacks</th><th scope="col">Credited stars</th><th scope="col">Scoring bases</th><th scope="col">Stars / attempt</th><th scope="col">Rating change</th></tr></thead>

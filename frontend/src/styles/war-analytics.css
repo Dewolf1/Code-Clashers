@@ -1,0 +1,17 @@
+.war-analytics { margin:1rem 0; padding:1rem; border:1px solid var(--battle-line); border-radius:10px; background:#151d27; }
+.war-analytics summary,.war-analytics h3 { color:var(--battle-gold); font-weight:700; }
+.war-analytics summary { cursor:pointer; }
+.war-analytics h3,.war-score-chart { margin:1rem 0 .4rem; }
+.war-analytics p,.war-score-chart figcaption { color:#becad7; font-size:.88rem; margin:.4rem 0; }
+.war-score-chart svg { display:block; width:100%; max-height:170px; background:#0e151d; }
+.war-score-chart [data-team=a] { color:#ffe098; }
+.war-score-chart [data-team=b] { color:#86d7ff; }
+.war-score-chart path { stroke:currentColor; fill:none; stroke-width:2; }
+.war-score-chart path[data-team=b] { stroke-dasharray:5 3; }
+.war-score-chart circle { fill:currentColor; stroke:#101822; }
+.war-score-chart span { margin-right:1rem; }
+.war-heatmap,.war-analytics__metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr)); gap:.5rem; margin:.75rem 0; }
+.war-heatmap > div,.war-analytics__metrics > div { padding:.65rem; border:1px solid #495867; border-radius:5px; }
+.war-heatmap > div { background:linear-gradient(rgb(159 68 28 / calc(.1 + .8 * var(--heat))),rgb(94 48 29 / calc(.1 + .7 * var(--heat)))),#16212a; }
+.war-heatmap b,.war-analytics__metrics b { display:block; color:#ffe3aa; }
+.war-analytics a { text-decoration:underline; }
