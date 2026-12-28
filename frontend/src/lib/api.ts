@@ -110,6 +110,8 @@ export const api = {
   getStrategy: (id: string) => request(`/wars/${encodeURIComponent(id)}/strategy`, { cache: "no-store" }),
   updateStrategy: (id: string, payload: Record<string, unknown>) =>
     request(`/wars/${encodeURIComponent(id)}/strategy`, { method: "PUT", body: JSON.stringify(payload) }),
+  chooseSpecialization: (warId: string, role: string, previous: string) =>
+    request(`/wars/${encodeURIComponent(warId)}/specialization`, {method:"PUT", body:JSON.stringify({role,previous})}),
   updateTargetPlan: (warId: string, payload: Record<string, unknown>) =>
     request(`/wars/${encodeURIComponent(warId)}/target-plan`, { method: "PUT", body: JSON.stringify(payload) }),
   tagTarget: (warId: string, payload: Record<string, unknown>) =>

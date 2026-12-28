@@ -231,6 +231,7 @@ class WarEngine:
         return {
             "war_id": war_id,
             "spell_version": CURRENT_VERSION,
+            "specialization_version": 1,
             # Membership is locked during deployment. Keep the original budget
             # even if the roster or configured allowance changes after the war.
             "attack_budget": {

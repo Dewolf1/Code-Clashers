@@ -17,3 +17,5 @@ Each spell applies once per clan and target. Retrying the same cast returns the 
 Time Warp adds 500 ms. Rage raises the third-star threshold from 40% to 50% of the resulting limit. Together on a 2,000 ms challenge they allow a third star at 1,250 ms with all tests passed. Freeze skips the first trap. Defensive Wall keeps all traps active and raises the first-star requirement to 60%. Cast order does not affect either interaction. Judging uses the effects present when the submission starts.
 
 New wars and reset training wars use version 1. Existing unversioned wars retain unlimited casts and their original spell interactions. Replays use recorded results.
+
+In eligible clan wars a warrior can reduce one cast’s mana cost. See [warrior specializations](warrior-specializations.md) for the discounts and shared limits.

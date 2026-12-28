@@ -1,7 +1,7 @@
 """Private, per-clan post-war defense statistics."""
 from collections import Counter
 from math import ceil
-from app.services.spells import BALANCE
+from app.services.spells import BALANCE, mana_cost
 from app.models.schemas import SubmissionStatus
 
 
@@ -64,7 +64,7 @@ def spell_review(war, clan):
     casts = [cast for cast in war.get("spells", []) if cast.get("cast_by_clan") == clan]
     cost = None
     if table and all(cast["spell_type"] in table["spells"] for cast in casts):
-        cost = sum(table["spells"][cast["spell_type"]]["cost"] for cast in casts)
+        cost = sum(mana_cost(cast, table) for cast in casts)
     groups = {}
     seen = set()
     missing = 0

@@ -20,6 +20,26 @@ BALANCE = {
 }
 
 
+# One personal discount per war. Cost is the only modifier: spell effects,
+# officer permissions, shared charges and cooldowns use the normal rules.
+SPECIALIZATIONS = {
+    "neutral": {"name": "Neutral", "discount": 0, "spells": []},
+    "scout": {"name": "Scout", "discount": 5, "spells": ["recon"]},
+    "siege_master": {"name": "Siege Master", "discount": 5, "spells": ["time_warp"]},
+    "guardian": {"name": "Guardian", "discount": 5, "spells": ["defensive_wall"]},
+    "strategist": {"name": "Strategist", "discount": 3, "spells": ["rage", "time_warp", "freeze"]},
+    "saboteur": {"name": "Saboteur", "discount": 5, "spells": ["freeze"]},
+}
+
+
+def supports_specializations(war):
+    return war.get("specialization_version") == 1 and war.get("spell_version") == 1 and war.get("war_id") != "demo_war"
+
+
+def mana_cost(cast, table):
+    return cast.get("mana_paid", table["spells"][cast["spell_type"]]["cost"])
+
+
 def resolve_effects(war, attacker, slot, preview=None):
     """Compute the effective modifiers at one defending base, independent of cast order."""
     kinds = {s["spell_type"] for s in war.get("spells", []) if s.get("target_slot", 1) == slot
@@ -58,7 +78,7 @@ def _timestamp(value):
     return value.replace(tzinfo=value.tzinfo or timezone.utc).timestamp() if value else 0
 
 
-def arsenal(war, clan, now, *, previews=False):
+def arsenal(war, clan, now, *, previews=False, uid=None):
     version = war.get("spell_version")
     if not version:
         return None
@@ -69,24 +89,38 @@ def arsenal(war, clan, now, *, previews=False):
     own = [s for s in war.get("spells", []) if s["cast_by_clan"] == clan]
     visible = [s for s in war.get("spells", []) if s["cast_by_clan"] == clan or s["spell_type"] != "recon"]
     revision = f"{version}:{war['status']}:{len(visible)}:{visible[-1]['spell_id'] if visible else ''}"
+    personal = None
+    if uid and supports_specializations(war):
+        role = war.get("warrior_roles", {}).get(uid, "neutral")
+        spent = any(s.get("perk_user") == uid for s in own)
+        personal = {"role": role, "used": spent, "options": SPECIALIZATIONS}
+        revision += f":{role}:{int(spent)}"
     rules = {}
     for kind, rule in table["spells"].items():
         casts = [s for s in own if s["spell_type"] == kind]
-        mana -= len(casts) * rule["cost"]
+        mana -= sum(mana_cost(cast, table) for cast in casts)
         ready = _timestamp(casts[-1].get("created_at")) + rule["cooldown"] if casts else 0
         entry = {**rule, "charges": rule["charges"] * units - len(casts), "ready_at": ready}
+        if personal:
+            entry["base_cost"] = rule["cost"]
+            perk = SPECIALIZATIONS[personal["role"]]
+            if not personal["used"] and kind in perk["spells"]:
+                entry["cost"] = max(0, rule["cost"] - perk["discount"])
         if previews and kind != "recon":
             rival = war["clan_b_id"] if clan == war["clan_a_id"] else war["clan_a_id"]
             attacker = rival if rule["target"] == "ally" else clan
             entry["effects"] = {str(slot): describe(resolve_effects(war, attacker, slot, kind))
                                 for slot in range(1, war["war_size"] + 1)}
         rules[kind] = entry
-    return {"version": version, "revision": revision, "mana": mana, "capacity": capacity,
-            "server_time": now, "rules": rules}
+    state = {"version": version, "revision": revision, "mana": mana, "capacity": capacity,
+             "server_time": now, "rules": rules}
+    if personal:
+        state["specialization"] = personal
+    return state
 
 
-def check_cast(war, clan, kind, revision, now):
-    state = arsenal(war, clan, now)
+def check_cast(war, clan, kind, revision, now, uid=None):
+    state = arsenal(war, clan, now, uid=uid)
     if state is None:  # Unversioned wars retain the old unlimited economy.
         return
     rule = state["rules"][kind]
@@ -100,3 +134,4 @@ def check_cast(war, clan, kind, revision, now):
         raise HTTPException(409, f"Spell cooling down. Retry in {ceil(rule['ready_at'] - now)}s.")
     if state["mana"] < rule["cost"]:
         raise HTTPException(409, "Not enough clan mana.")
+    return rule["cost"]
