@@ -53,9 +53,9 @@ export function PersonalPerformance({ war, personal }) {
       if (!active) return;
       const current = rows.find((row) => row.war_id === id);
       const end = Date.parse(current?.ended_at);
-      const previous = rows.filter((row) => Date.parse(row.ended_at) < end)
-        .sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at))[0];
-      setHistory({ previous, unavailable: !Number.isFinite(end) });
+      const earlier = rows.filter((row) => Date.parse(row.ended_at) < end)
+        .sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at));
+      setHistory({ previous: earlier[0], earlier: earlier.slice(0, 5), unavailable: !Number.isFinite(end) });
     }).catch(() => { if (active) setHistory({ unavailable: true }); });
     return () => { active = false; };
   }, [id, uid]);
@@ -80,6 +80,11 @@ export function PersonalPerformance({ war, personal }) {
     <dl>{stats.map(([label, value, before]) => <div key={label}>
       <dt>{label}</dt><dd>{value ?? "—"}{previous && <small>Previous {before ?? "—"}</small>}</dd>
     </div>)}</dl>
+    {history?.earlier?.length > 0 && <details><summary>Your warrior trend · last {history.earlier.length} earlier wars</summary>
+      <p>Final credited stars divided by all recorded attempts in each war.</p>
+      <ol>{history.earlier.map(row => <li key={row.war_id}><Link href={`/wars/${encodeURIComponent(row.war_id)}`}>
+        {new Date(row.ended_at).toLocaleDateString()} · {row.stars ?? "—"} ★ / {row.attacks ?? "—"} attempts · {efficiency(row)} per attempt
+      </Link></li>)}</ol></details>}
     {!previous && <p className="battle-muted">{!history ? "Loading previous war…" : history.unavailable
       ? "Previous performance unavailable." : "No earlier completed war recorded."}</p>}
     {retries.size > 0 && <div className="war-retries">
