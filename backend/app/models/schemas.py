@@ -146,6 +146,21 @@ class TargetReservation(BaseModel):
     expires_at: float
 
 
+class StrategyRoute(BaseModel):
+    slot: int = Field(ge=1)
+    uid: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=0)
+
+
+class StrategyUpdate(BaseModel):
+    action: Literal["save", "publish", "acknowledge", "delete"]
+    revision: int = Field(ge=0)
+    draft_id: str = Field(default="", max_length=40)
+    name: str = Field(default="", max_length=60)
+    notes: str = Field(default="", max_length=1000)
+    routes: list[StrategyRoute] = Field(default_factory=list, max_length=15)
+
+
 class TargetPlanRequest(BaseModel):
     territory: str
     slot_position: int = Field(ge=1)

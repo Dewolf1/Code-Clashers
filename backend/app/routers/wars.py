@@ -27,6 +27,7 @@ from app.models.schemas import (
     EndgameRequest,
     TargetTagRequest,
     TargetPlanRequest,
+    StrategyUpdate,
     Tournament,
     TournamentBracketSlot,
     WarReadinessRequest,
@@ -881,6 +882,118 @@ def _expire_reservations(war):
         if claim and (war["status"] != WarStatus.BATTLE or claim["expires_at"] <= now
                       or spent[claim["uid"]] >= settings.MAX_ATTACKS_PER_MEMBER):
             base.pop("reservation")
+
+
+def _strategy_board(war_id, uid, payload=None):
+    db = get_db()
+    war_ref = db.collection("wars").document(war_id)
+
+    def transact(read, save):
+        war = read(war_ref).to_dict()
+        if not war:
+            raise HTTPException(404, "War not found")
+        clan, role, members = _war_membership(war, uid, db, read)
+        if not clan or war_id == "demo_war":
+            raise HTTPException(403, "Join a participating clan to open its board")
+        war, _ = war_engine.update_war_lifecycle(war)
+        if war["status"] not in (WarStatus.PREPARATION, WarStatus.BATTLE):
+            raise HTTPException(409, "The strategy board closes when the war ends")
+        ref = db.collection("war_strategy").document(f"{len(war_id)}-{war_id}-{clan}")
+        board = read(ref).to_dict() or {"revision": 0, "drafts": [], "published": None}
+        officer = role in ("leader", "elder")
+        message = None
+        if payload:
+            if payload.action == "acknowledge":
+                published = board["published"]
+                if not published or published["revision"] != payload.revision:
+                    raise HTTPException(409, "A new plan is available. Review it before acknowledging.")
+                if uid not in published["acknowledged"]:
+                    published["acknowledged"].append(uid)
+                    save(ref, board)
+            else:
+                if not officer:
+                    raise HTTPException(403, "Only leaders and elders can edit the strategy board")
+                if payload.revision != board["revision"]:
+                    raise HTTPException(409, "Another officer changed the board. Reopen the latest draft.")
+                drafts = board["drafts"]
+                draft = next((d for d in drafts if d["id"] == payload.draft_id), None)
+                if not draft and (payload.draft_id or payload.action != "save"):
+                    raise HTTPException(409, "This draft no longer exists")
+                board["revision"] += 1
+                if payload.action == "save":
+                    if not payload.name.strip() or not payload.routes:
+                        raise HTTPException(422, "Name the draft and add at least one route")
+                    if len({r.slot for r in payload.routes}) != len(payload.routes):
+                        raise HTTPException(422, "Choose one warrior per target")
+                    if not draft:
+                        if len(drafts) >= 6:
+                            raise HTTPException(409, "Remove a draft before adding another")
+                        draft = {"id": uuid.uuid4().hex}
+                        drafts.append(draft)
+                    for route in payload.routes:
+                        _tactical_base(war, clan, route.slot, enemy=True)
+                        if route.uid not in members:
+                            raise HTTPException(422, "Choose current clan members")
+                    draft.update(name=payload.name.strip(), notes=payload.notes.strip(),
+                                 routes=[r.model_dump() for r in payload.routes])
+                elif payload.action == "delete":
+                    drafts.remove(draft)
+                else:
+                    _publish_routes(war, clan, members, draft["routes"], read, db)
+                    save(war_ref, {"problems": war["problems"], "preparation_ready": war.get("preparation_ready", {})})
+                    board["published"] = {**draft, "revision": board["revision"], "acknowledged": []}
+                    message = f"Strategy published · {draft['name']} · " + ", ".join(
+                        f"Base {r['slot']}" for r in draft["routes"])
+                save(ref, board)
+        return clan, members, {**board, "officer": officer, "drafts": board["drafts"] if officer else []}, message
+
+    return run_atomic(db, transact)
+
+
+def _publish_routes(war, clan, members, routes, read, db):
+    _expire_reservations(war)
+    spent = Counter(hit["attacker_uid"] for hit in war.get("attacks", []))
+    active = {hit["target_position"] for hit in _live_attacks(war) if hit["attacker_clan_id"] == clan}
+    changed = set()
+    for route in routes:
+        slot, uid = route["slot"], route["uid"]
+        base = _tactical_base(war, clan, slot, enemy=True)
+        if uid not in members:
+            raise HTTPException(409, f"Base {slot}: assigned warrior left the clan")
+        if (base.get("reservation") or {}).get("uid") not in (None, uid) or slot in active:
+            raise HTTPException(409, f"Base {slot} is reserved by a teammate or under attack")
+        spent[uid] += 1
+        if spent[uid] > settings.MAX_ATTACKS_PER_MEMBER:
+            raise HTTPException(409, f"Base {slot}: warrior has too few attacks remaining")
+        if (base.get("plan_version") or 0) != route["version"]:
+            raise HTTPException(409, f"Base {slot} changed. Review its current assignment and save again.")
+        previous = base.get("assigned_warrior_uid")
+        if previous == uid and not base.get("reservation"):
+            continue
+        profile = read(db.collection("users").document(uid)).to_dict() or {}
+        changed.update([uid, previous])
+        base.update(assigned_warrior_uid=uid, tag=profile.get("username") or uid,
+                    assignment_status="pending", plan_version=route["version"] + 1)
+        base.pop("reservation", None)
+    ready = war.get("preparation_ready", {})
+    if changed and clan in ready:
+        ready[clan] = [member for member in ready[clan] if member not in changed]
+
+
+@router.get("/{war_id}/strategy")
+def get_strategy(war_id: str, user: dict = Depends(get_current_user)):
+    return _strategy_board(war_id, user["uid"])[2]
+
+
+@router.put("/{war_id}/strategy")
+async def update_strategy(war_id: str, payload: StrategyUpdate, user: dict = Depends(get_current_user)):
+    clan, members, board, text = _strategy_board(war_id, user["uid"], payload)
+    if text:
+        room = f"{war_id}:{clan}"
+        await clan_chat.broadcast(room, {"type": "event", "text": text, "id": uuid.uuid4().hex,
+                                        "ts": time.time()}, recipients=members)
+        await clan_chat.broadcast(room, {"type": "plan_changed"}, recipients=members)
+    return board
 
 
 @router.put("/{war_id}/target-plan")
