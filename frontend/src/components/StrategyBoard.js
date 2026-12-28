@@ -7,7 +7,7 @@ import "@/styles/strategy-board.css";
 function Board({ warId, uid, roster, targets, onPublish }) {
   const [board, setBoard] = useState(null);
   const [edit, setEdit] = useState(null);
-  const [review, setReview] = useState("");
+  const [review, setReview] = useState(null);
   const [warrior, setWarrior] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -20,11 +20,14 @@ function Board({ warId, uid, roster, targets, onPublish }) {
         const next = await api.getStrategy(warId);
         if (sequence !== request.current) return;
         setBoard(next);
-        if (!next.officer) setEdit(null);
+        if (!next.officer) { setEdit(null); setReview(null); }
       } catch (err) {
         if (sequence !== request.current) return;
-        setBoard(null);
-        setEdit(null);
+        if ([401, 403, 404, 409].includes(err.status)) {
+          setBoard(null);
+          setEdit(null);
+          setReview(null);
+        }
         setNotice(err.message);
       }
     }
@@ -37,10 +40,10 @@ function Board({ warId, uid, roster, targets, onPublish }) {
   const nameOf = id => roster.find(member => member.uid === id)?.name || id;
   const routeList = routes => <ol>{routes.map(route =>
     <li key={route.slot}>{nameOf(route.uid)} → Base {route.slot}</li>)}</ol>;
-  const selected = review.draft;
+  const selected = review?.draft;
   function openDraft(draft) {
     setEdit({ id: "", name: "", notes: "", routes: [], ...draft, revision: draft ? review.revision : board.revision });
-    setReview("");
+    setReview(null);
     setNotice("");
   }
   function assign(base, id) {
@@ -55,7 +58,7 @@ function Board({ warId, uid, roster, targets, onPublish }) {
       request.current++;
       setBoard(next);
       setEdit(null);
-      setReview("");
+      setReview(null);
       if (payload.action === "publish") onPublish();
       setNotice({ save:"Draft saved.", publish:"Assignments published to Clan Comms.", delete:"Draft removed.", acknowledge:"Plan acknowledged." }[payload.action]);
     } catch (err) {
@@ -64,7 +67,7 @@ function Board({ warId, uid, roster, targets, onPublish }) {
       if (err.status === 409) {
         onPublish();
         try { setBoard(await api.getStrategy(warId)); } catch { setBoard(null); }
-        setReview("");
+        setReview(null);
       }
     } finally { setBusy(false); }
   }
@@ -87,7 +90,7 @@ function Board({ warId, uid, roster, targets, onPublish }) {
     {board?.officer && <fieldset disabled={busy}>
       <legend>Officer drafts</legend>
       <div className="strategy-actions">{board.drafts.map(draft =>
-        <button key={draft.id} aria-pressed={review.draft?.id === draft.id} onClick={() => {
+        <button key={draft.id} aria-pressed={review?.draft.id === draft.id} onClick={() => {
           setReview({draft, revision:board.revision}); setEdit(null); setNotice("");
         }}>{draft.name}</button>)}
         <button onClick={() => openDraft(null)} disabled={board.drafts.length >= 6}>New draft</button>

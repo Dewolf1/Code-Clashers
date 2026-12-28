@@ -400,8 +400,8 @@ for i, n in enumerate(nums):
         self.assertEqual(self.call("mate").json()["unused_attacks"], archived["unused_attacks"])
 
     def test_strategy_publication_and_clan_privacy(self):
-        def board(name, **payload):
-            return self.call(name, "PUT" if payload else "GET", "/strategy", json=payload or None)
+        def board(actor, **payload):
+            return self.call(actor, "PUT" if payload else "GET", "/strategy", json=payload or None)
 
         draft = dict(action="save", revision=0, name="Northern gate", notes="Private rally",
                      routes=[dict(slot=1, uid=self.warriors["mate"], version=0)])
