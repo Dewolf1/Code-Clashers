@@ -209,6 +209,11 @@ class WarSpell(BaseModel):
     created_at: datetime | None = None
 
 
+class SpecializationRequest(BaseModel):
+    role: str = Field(max_length=32)
+    previous: str = Field(max_length=32)
+
+
 class CastSpellRequest(BaseModel):
     revision: str | None = None
     spell_type: str

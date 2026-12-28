@@ -577,6 +577,84 @@ for i, n in enumerate(nums):
     def cast(self, kind, slot=1, name="alpha", **kwargs):
         return self.call(name, "POST", "/spells", json={"spell_type": kind, "target_slot": slot, **kwargs})
 
+    def test_specialization_choice_deadline_privacy_and_legacy(self):
+        def choose(name, role, previous="neutral"):
+            return self.call(name, "PUT", "/specialization", json={"role": role, "previous": previous})
+
+        def state(name):
+            return self.call(name).json()["arsenal"]
+
+        self.assertEqual(choose("outsider", "guardian").status_code, 403)
+        self.assertEqual(choose("mate", "unknown").status_code, 422)
+        old_preview = state("alpha")["revision"]
+        choose("alpha", "guardian").raise_for_status()
+        choose("alpha", "guardian").raise_for_status()
+        self.assertEqual(choose("alpha", "scout").status_code, 409)
+        self.assertEqual(state("alpha")["rules"]["defensive_wall"]["cost"], 20)
+        self.assertEqual(self.cast("defensive_wall", revision=old_preview).status_code, 409)
+        self.assertEqual(state("mate")["specialization"]["role"], "neutral")
+        self.assertEqual(state("beta")["specialization"]["role"], "neutral")
+        self.assertIsNone(self.client.get(self.url).json()["arsenal"])
+        self.assertNotIn("warrior_roles", self.call("beta").text)
+        self.assertNotIn("specialization", self.client.get(self.url + "/broadcast").text)
+        self.war_ref.update({"preparation_end": (datetime.now(timezone.utc) - timedelta(milliseconds=1)).isoformat()})
+        self.assertEqual(choose("alpha", "scout", "guardian").status_code, 409)
+        self.assertEqual(state("alpha")["specialization"]["role"], "guardian")
+        self.war_ref.update({"specialization_version": None})
+        self.assertNotIn("specialization", state("alpha"))
+        self.assertEqual(state("alpha")["rules"]["defensive_wall"]["cost"], 25)
+        self.assertEqual(choose("alpha", "scout", "guardian").status_code, 409)
+
+    def test_two_specialists_retrying_one_freeze_use_only_one_perk(self):
+        for actor in ("alpha", "mate"):
+            self.call(actor, "PUT", "/specialization", json={"role": "saboteur", "previous": "neutral"}).raise_for_status()
+        self.war_ref.update({"status": "battle"})
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda name: self.cast("freeze", 1, name), ("alpha", "mate")))
+        for result in results:
+            result.raise_for_status()
+        self.assertEqual(results[0].json(), results[1].json())
+        states = [self.call(name).json()["arsenal"] for name in ("alpha", "mate")]
+        self.assertEqual([state["mana"] for state in states], [80, 80])
+        self.assertEqual(sum(state["specialization"]["used"] for state in states), 1)
+        self.assertEqual(states[0]["rules"]["freeze"]["charges"], 0)
+
+    def test_specialization_discounts_share_budget_without_stacking(self):
+        from app.services.defense import spell_review
+
+        def choose(name, role, previous="neutral"):
+            self.call(name, "PUT", "/specialization", json={"role": role, "previous": previous}).raise_for_status()
+
+        def state(name):
+            return self.call(name).json()["arsenal"]
+
+        choose("alpha", "scout")
+        choose("mate", "strategist")
+        self.cast("recon").raise_for_status()
+        self.cast("recon", name="mate").raise_for_status()
+        self.assertEqual(state("alpha")["mana"], 95)
+        choose("alpha", "siege_master", "scout")
+        self.assertEqual(state("alpha")["rules"]["time_warp"]["cost"], 20)
+        self.war_ref.update({"status": "battle"})
+        # One warrior starts two eligible spells at the same time. Exactly one gets the discount.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            casts = [pool.submit(self.cast, kind, 1, "mate") for kind in ("rage", "time_warp")]
+            for cast in casts:
+                cast.result().raise_for_status()
+        self.assertEqual(state("mate")["mana"], 58)
+        self.assertEqual(self.cast("rage", 2, "mate").status_code, 409)
+        self.assertEqual(state("mate")["rules"]["rage"]["charges"], 1)
+        self.assertEqual(state("mate")["rules"]["freeze"]["cost"], 25)
+        self.assertTrue(state("mate")["specialization"]["used"])
+        self.assertEqual(state("beta")["mana"], 100)
+        war = self.war_ref.get().to_dict()
+        self.assertEqual(spell_review(war, war["clan_a_id"])["mana_spent"], 42)
+        self.assertNotIn("mana_paid", self.call("beta").text)
+        self.assertNotIn("perk_user", self.client.get(self.url + "/broadcast").text)
+        self.war_ref.update({"status": "ended", "elo_settled": True})
+        self.assertIsNone(self.call("mate").json()["arsenal"])
+        self.assertNotIn("perk_user", self.call("mate").text)
+
     def test_spell_budget_private_carryover_retries_and_cooldown(self):
         def state(name="mate"):
             return self.call(name).json()["arsenal"]

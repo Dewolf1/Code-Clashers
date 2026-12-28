@@ -15,6 +15,7 @@ import { DefensePressure, DefenseReview } from "@/components/DefenseIntel";
 import ClutchMode from "@/components/ClutchMode";
 import WarIntro from "@/components/WarIntro";
 import CommandDashboard from "@/components/CommandDashboard";
+import WarriorSpecialization from "@/components/WarriorSpecialization";
 import StrategyBoard from "@/components/StrategyBoard";
 import ClanBattlePlan from "@/components/ClanBattlePlan";
 import BattleTimer from "@/components/BattleTimer";
@@ -503,6 +504,9 @@ export default function WarRoomClientView({ warId }) {
         {side && <dl><div><dt>Allied bases armed</dt><dd>{armed}/{alliedBases.length}</dd></div>
           <div><dt>Targets assigned</dt><dd>{assigned.length}/{enemyBases.length}</dd></div></dl>}
       </section>}
+      {(preparing || battling) && side && user && war.arsenal?.specialization &&
+        <WarriorSpecialization key={`${warId}:${user.uid}`} war={war} offline={Boolean(error)}
+          onRefresh={() => syncRef.current?.refresh()} />}
       {(preparing || battling) && side && user && !demo &&
         <StrategyBoard key={`${warId}:${user.uid}:${side}:${user.clan_role}`} warId={warId} uid={user.uid}
           roster={roster || []} targets={enemyBases} onPublish={() => syncRef.current?.refresh()} />}

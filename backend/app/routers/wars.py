@@ -19,6 +19,7 @@ from app.config import settings
 from app.models.schemas import (
     AttackPresenceRequest,
     CastSpellRequest,
+    SpecializationRequest,
     ClanResponse,
     ClanPresenceRequest,
     DefenseTrap,
@@ -41,7 +42,8 @@ from app.services.clan_hall import TROPHIES, war_honors
 from app.services.endgame import Endgame, plan_revision
 from app.services.elo import build_default_user_profile, build_elo_snapshot, ensure_user_profile
 from app.services.fuzzer import PROBLEM_RECIPES, generate_adversarial_traps
-from app.services.spells import CURRENT_VERSION, arsenal, check_cast, describe, resolve_effects
+from app.services.spells import (BALANCE, CURRENT_VERSION, SPECIALIZATIONS, arsenal, check_cast,
+                                 describe, resolve_effects, supports_specializations)
 from app.services.matchup import matchup_banner
 from app.services.war_engine import war_engine
 from app.utils.auth import get_current_user, security
@@ -707,7 +709,7 @@ def _read_war(war_id: str, uid: str | None = None):
         view.defense_review = defense_review(updated_data, clan_id)
         view.defense_review["spells"] = spell_review(updated_data, clan_id)
     if uid and clan_id and view.status in (WarStatus.PREPARATION, WarStatus.BATTLE):
-        view.arsenal = arsenal(updated_data, clan_id, time.time(), previews=True)
+        view.arsenal = arsenal(updated_data, clan_id, time.time(), previews=True, uid=uid)
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
                    (uid and view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
     if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
@@ -1352,6 +1354,37 @@ async def remove_defense_trap(
 # ── Clan Castle Tactical Spells (Phase 4: 5 Spells) ─────
 
 
+@router.put("/{war_id}/specialization")
+def choose_specialization(war_id: str, payload: SpecializationRequest, user: dict = Depends(get_current_user)):
+    if payload.role not in SPECIALIZATIONS:
+        raise HTTPException(422, "Unknown warrior specialization")
+    uid = user["uid"]
+    db = get_db()
+    ref = db.collection("wars").document(war_id)
+
+    def choose(read, save):
+        war = read(ref).to_dict()
+        if not war:
+            raise HTTPException(404, "War not found")
+        clan, _, _ = _war_membership(war, uid, db, read)
+        if not clan:
+            raise HTTPException(403, "Only participating warriors can select a specialization")
+        if not supports_specializations(war):
+            raise HTTPException(409, "Specializations are unavailable for this war")
+        war, _ = war_engine.update_war_lifecycle(war)
+        if war["status"] != WarStatus.PREPARATION:
+            raise HTTPException(409, "Specializations lock when Battle Day begins")
+        choices = war.get("warrior_roles", {})
+        current = choices.get(uid, "neutral")
+        if current != payload.role:
+            if current != payload.previous:
+                raise HTTPException(409, "Your specialization changed. Review your current role.")
+            save(ref, {"warrior_roles": {**choices, uid: payload.role}})
+        return {"role": payload.role}
+
+    return run_atomic(db, choose)
+
+
 @router.post("/{war_id}/spells", response_model=WarSpell)
 async def cast_war_spell(
     war_id: str,
@@ -1393,7 +1426,7 @@ async def cast_war_spell(
         if existing:
             return WarSpell(**existing), False
         now = time.time()
-        check_cast(war, clan, spell_type, payload.revision, now)
+        cost = check_cast(war, clan, spell_type, payload.revision, now, uid=current_user["uid"])
         if spell_type == "recon":
             trap = next(iter(base.get("defense_traps", [])), None)
             summary = "Recon revealed one defense trap." if trap else "Recon found no traps at the time of the scan."
@@ -1409,7 +1442,12 @@ async def cast_war_spell(
             spell_type=spell_type, cast_by_clan=clan, target_slot=target_slot,
             effect_summary=summary, revealed_data=data, created_at=datetime.fromtimestamp(now, timezone.utc),
         )
-        spells.append(spell.model_dump())
+        entry = spell.model_dump()
+        if supports_specializations(war):
+            entry["mana_paid"] = cost
+            if cost < BALANCE[war["spell_version"]]["spells"][spell_type]["cost"]:
+                entry["perk_user"] = current_user["uid"]
+        spells.append(entry)
         save(ref, {"spells": spells})
         return spell, True
 
