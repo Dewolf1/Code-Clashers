@@ -56,6 +56,58 @@ class TestPreparationDay(unittest.TestCase):
             "territory": self.war["clan_b_id"], "slot_position": 1, "action": action, "version": version,
         })
 
+    def start_handoff(self):
+        self.war_ref.update({"status": "battle"})
+        self.call("alpha", "POST", "/tag-target", json={
+            "slot_position": 1, "assigned_to": self.warriors["alpha"],
+        }).raise_for_status()
+        self.handoff("alpha", "offer", 1, recipient=self.warriors["mate"]).raise_for_status()
+        return self.call("mate").json()["handoffs"][0]
+
+    def handoff(self, actor, action, version, **extra):
+        return self.call(actor, "PUT", "/handoff", json={"action": action, "version": version,
+                         "slot_position": 1, "territory": self.war["clan_b_id"], **extra})
+
+    def test_handoff_concurrent_accepts_and_private_reconnect(self):
+        offer = self.start_handoff()
+        self.assertEqual(self.call("mate").json()["handoffs"], [offer])
+        self.assertEqual(self.base("mate", "b")["assigned_warrior_uid"], self.warriors["alpha"])
+        for path in ("", "/broadcast"):
+            self.assertNotIn(offer["id"], self.client.get(self.url + path).text)
+            self.assertNotIn(offer["id"], self.call("beta", path=path).text)
+        for actor in ("outsider", "beta", "alpha"):
+            self.assertEqual(self.handoff(actor, "accept", 2, offer_id=offer["id"]).status_code, 403)
+        self.assertEqual(self.handoff("alpha", "offer", 2, recipient=self.warriors["mate"]).status_code, 409)
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(lambda _: self.handoff("mate", "accept", 2, offer_id=offer["id"]), range(2)))
+        self.assertEqual(sorted(r.status_code for r in responses), [200, 409])
+        base = self.base("alpha", "b")
+        self.assertEqual((base["assigned_warrior_uid"], base["assignment_status"]), (self.warriors["mate"], "accepted"))
+        self.assertEqual(self.call("alpha").json()["handoffs"], [])
+
+    def test_handoff_last_attack_and_leader_reassignment(self):
+        offer = self.start_handoff()
+        self.war_ref.update({"attacks": [dict(attacker_uid=self.warriors["mate"], attacker_clan_id=self.war["clan_a_id"],
+                             problem_id="prob_two_sum", target_position=2)] * 2})
+        reply = self.handoff("mate", "accept", 2, offer_id=offer["id"])
+        self.assertEqual(reply.status_code, 409)
+        self.assertIn("no attacks remaining", reply.text)
+        self.assertEqual(self.base("alpha", "b")["assigned_warrior_uid"], self.warriors["alpha"])
+        self.call("alpha", "POST", "/tag-target", json={"slot_position": 1, "assigned_to": None}).raise_for_status()
+        self.assertEqual(self.call("mate").json()["handoffs"], [])
+        self.assertEqual(self.handoff("mate", "accept", 2, offer_id=offer["id"]).status_code, 409)
+
+    def test_handoff_decline_cancel_and_phase_boundary(self):
+        offer = self.start_handoff()
+        self.handoff("mate", "decline", 2, offer_id=offer["id"]).raise_for_status()
+        self.handoff("alpha", "offer", 3, recipient=self.warriors["mate"]).raise_for_status()
+        new = self.call("alpha").json()["handoffs"][0]
+        self.assertEqual(self.handoff("mate", "accept", 4, offer_id=offer["id"]).status_code, 409)
+        self.handoff("alpha", "cancel", 4, offer_id=new["id"]).raise_for_status()
+        self.assertEqual(self.base("alpha", "b")["assigned_warrior_uid"], self.warriors["alpha"])
+        self.war_ref.update({"battle_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})
+        self.assertEqual(self.handoff("alpha", "offer", 5, recipient=self.warriors["mate"]).status_code, 409)
+
     def test_private_reservation_race_expiry_and_handoff(self):
         self.assertEqual(self.plan("mate", "reserve").status_code, 409)
         self.war_ref.update({"preparation_end": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()})

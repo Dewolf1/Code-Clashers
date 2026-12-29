@@ -161,6 +161,15 @@ class StrategyUpdate(BaseModel):
     routes: list[StrategyRoute] = Field(default_factory=list, max_length=15)
 
 
+class HandoffRequest(BaseModel):
+    action: Literal["offer", "accept", "decline", "cancel"]
+    territory: str
+    slot_position: int = Field(ge=1)
+    version: int = Field(ge=0)
+    recipient: str | None = Field(default=None, max_length=128)
+    offer_id: str | None = Field(default=None, max_length=64)
+
+
 class TargetPlanRequest(BaseModel):
     territory: str
     slot_position: int = Field(ge=1)
@@ -291,6 +300,7 @@ class WarResponse(BaseModel):
     defense_review: dict[str, Any] | None = None
     spell_version: int | None = None
     arsenal: dict[str, Any] | None = None
+    handoffs: list[dict[str, Any]] = Field(default_factory=list)
     planning_members: list[str] = Field(default_factory=list)
     planning_revision: str | None = None
     unused_attacks: dict[str, int] = Field(default_factory=dict)

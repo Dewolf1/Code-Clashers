@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import AttackHandoff from "./AttackHandoff";
 import { sessionToken } from "@/lib/session";
 import { MapPin, MessageSquare, Send } from "lucide-react";
 
@@ -25,11 +26,13 @@ function PingControls({ base, online, send, notice }) {
   </div>;
 }
 
-export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange, planningRevision, pingHost, onPings }) {
+export default function WarChatHUD({ warId, uid, inline = false, liveOrders = false, bases = [], selected, onInspect, onPlanChange, planningRevision, pingHost, onPings, handoffWar, offline }) {
   const refreshPlan = useRef(onPlanChange);
   useEffect(() => { refreshPlan.current = onPlanChange; }, [onPlanChange]);
   const [messages, setMessages] = useState([]);
   const [notice, setNotice] = useState("");
+  const handoffs = (handoffWar?.handoffs || []).filter(offer => offer.sender === uid || offer.recipient === uid);
+  const incoming = handoffs.filter(offer => offer.recipient === uid);
   const pingBase = bases.find(base => base.key === selected);
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
@@ -205,9 +208,11 @@ export default function WarChatHUD({ warId, uid, inline = false, liveOrders = fa
           setStatus("Connecting");
           setMessages([]);
         }
-      }}><MessageSquare size={16} aria-hidden="true" /> Clan Comms</button>}
+      }}><MessageSquare size={16} aria-hidden="true" /> Clan Comms{incoming.length > 0 && ` · ${incoming.length} pending handoff${incoming.length === 1 ? "" : "s"}`}</button>}
       {visible && <section className="prep-chat__body" aria-label="Clan comms">
         <header><h2><MessageSquare size={18} aria-hidden="true" /> Clan Comms</h2><span role="status">{status}</span></header>
+        {handoffs.map(offer => <AttackHandoff key={offer.id} war={handoffWar} uid={uid} offer={offer}
+          offline={offline} refresh={onPlanChange} />)}
         <div className="prep-transcript" ref={transcript} role="log" aria-label="Clan messages">
           {messages.length === 0 && <p className="battle-muted">Share your attack plans with your clan.</p>}
           {messages.map((message, index) => <div className="prep-message" key={message.id || index} data-own={message.uid === uid}>
