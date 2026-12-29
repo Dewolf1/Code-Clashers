@@ -23,7 +23,26 @@ function ReplayScore({ war, score }) {
   </section>;
 }
 
-function ActionDetails({ event, war }) {
+function RematchLink({ warId, eventId, broadcast }) {
+  const [state, setState] = useState("loading");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api.getReplayRematch(warId,eventId).then(() => { if (active) setState("ready"); })
+      .catch(err => { if (active) setState(err.status === 404 ? "missing" : "error"); });
+    return () => { active = false; };
+  }, [warId,eventId,retry]);
+  if (state === "missing") return <p className="battle-muted">Practice challenge unavailable.</p>;
+  if (state === "error") return <button type="button" className="battle-text-link" onClick={() => {
+    setState("loading"); setRetry(value => value+1);
+  }}>Retry practice availability check</button>;
+  if (state !== "ready") return null;
+  const query = new URLSearchParams({event:eventId});
+  if (broadcast) query.set("from","broadcast");
+  return <Link className="btn-secondary" href={`/wars/${encodeURIComponent(warId)}/replay/practice?${query}`}>Retry attack in practice →</Link>;
+}
+
+function ActionDetails({ event, war, children }) {
   if (!event) return <div className="replay-action"><h2>Opening position</h2><p className="battle-muted">No recorded action has played yet.</p></div>;
   const side = event.clan === war.clan_a_id ? "a" : "b";
   const attack = event.type === "attack";
@@ -37,7 +56,7 @@ function ActionDetails({ event, war }) {
         <div><dt>Destruction</dt><dd>{event.data.destruction_pct}%</dd></div>
         <div><dt>Runtime</dt><dd>{event.data.time_taken_ms} ms</dd></div>
         {typeof event.data.war_stars_added === "number" && <div><dt>Clan score</dt><dd>+{event.data.war_stars_added}</dd></div>}
-      </dl></> : <p className="battle-muted">{event.data.effect_summary || WAR_SPELLS[event.data.spell_type]?.description}</p>}
+      </dl>{children}</> : <p className="battle-muted">{event.data.effect_summary || WAR_SPELLS[event.data.spell_type]?.description}</p>}
   </div>;
 }
 
@@ -103,7 +122,7 @@ function ReplayShare({ path }) {
   </div>;
 }
 
-export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl }) {
+export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl, broadcast = false }) {
   const { events, undated } = useMemo(() => replayTimeline(war), [war]);
   const [step, setStep] = useState(() => eventId ? events.findIndex((event) => event.id === eventId) + 1 : 0);
   const [speed, setSpeed] = useState(1);
@@ -176,7 +195,9 @@ export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl }) 
           </BattleEnvironment>
         </section>
         <aside className="replay-intel">
-          <ActionDetails event={event} war={war} />
+          <ActionDetails event={event} war={war}>
+            {!playing && event?.type === "attack" && <RematchLink key={event.id} eventId={event.id} warId={warId} broadcast={broadcast} />}
+          </ActionDetails>
           {target && <section className="replay-base" aria-label="Selected base status">
             <h3><Crosshair size={16} aria-hidden="true" /> Base {target.slot_position} · {target.title}</h3>
             <p className="battle-muted">Best attack at this point</p>

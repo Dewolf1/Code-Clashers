@@ -153,3 +153,9 @@
   .practice-challenge__status { grid-column: 2 / 4; grid-row: 2; }
   .practice-challenge > svg { grid-column: 4; grid-row: 1 / 3; }
 }
+
+.practice-rematch { border:1px solid var(--battle-line,#535d69); border-radius:10px; background:#17212d; padding:1rem; }
+.practice-rematch h2 { font-weight:700; color:#ffdc98; }
+.practice-rematch p { margin:.45rem 0; color:#c7d2df; }
+.practice-rematch table { width:100%; margin:.8rem 0; font-variant-numeric:tabular-nums; }
+.practice-rematch th,.practice-rematch td { padding:.4rem; text-align:left; border-bottom:1px solid #384554; }

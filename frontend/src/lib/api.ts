@@ -90,6 +90,8 @@ export const api = {
     request(`/wars/${encodeURIComponent(warId)}/attack-presence`, {
       method: "PUT", body: JSON.stringify(payload), keepalive: payload.action === "leave",
     }),
+  getReplayRematch: (id: string, event: string) =>
+    request(`/wars/${encodeURIComponent(id)}/replay-rematch?${new URLSearchParams({event})}`, {credentials:"omit"}),
   getBroadcast: (warId: string) =>
     request(`/wars/${encodeURIComponent(warId)}/broadcast`, { cache: "no-store", credentials: "omit" }),
   warEvents: (warId: string) => new EventSource(`${API_BASE_URL}/wars/${encodeURIComponent(warId)}/events`),

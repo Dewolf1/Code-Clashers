@@ -254,7 +254,7 @@ export default function WarBroadcast({ warId, replay, eventId }) {
       {status !== "Connecting" && <button onClick={reconnect}>Retry</button>}
     </section> : war.status === "ended" && replay ? <>
       <a className="battle-text-link" href={broadcastPath(warId)}>← Public recap</a>
-      <ReplayPlayer key={eventId} war={war} warId={warId} eventId={eventId} linkToReplay={replayPath} />
+      <ReplayPlayer broadcast key={eventId} war={war} warId={warId} eventId={eventId} linkToReplay={replayPath} />
     </> : <>
       {war.status === "ended" && <WarResults war={war} broadcast linkToReplay={replayPath} />}
       <Battlefield {...state} />

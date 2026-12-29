@@ -7,6 +7,7 @@ import Editor from "@monaco-editor/react";
 import StarRating from "./StarRating";
 import PracticeResults from "./PracticeResults";
 import { api } from "@/lib/api";
+import { LANG_LABELS } from "@/lib/practice";
 import { sounds } from "@/lib/sounds";
 
 const PROBLEM_STARTERS = {
@@ -216,14 +217,6 @@ function readDraft(key, field) {
     return null;
   }
 }
-
-const LANG_LABELS = {
-  python: "Python 3",
-  javascript: "JavaScript (Node.js)",
-  cpp: "C++ (GCC 17)",
-  java: "Java 21",
-  go: "Go",
-};
 
 function RadarLoader({ label = "Compiling & executing solution..." }) {
   return (
@@ -475,6 +468,7 @@ export default function CodeEditor({
   submissionError = "",
   attackDisabled = false,
   draftKey = null,
+  initialLanguage = "python",
   onDraftChange = null,
   onStorageFailure = null,
 }) {
@@ -482,7 +476,7 @@ export default function CodeEditor({
   useEffect(() => { if (submissionError) toast.error(submissionError); }, [submissionError]);
   const [language, setLanguage] = useState(() => {
     const draftLanguage = readDraft(draftKey, "language");
-    return Object.hasOwn(LANG_LABELS, draftLanguage) ? draftLanguage : "python";
+    return Object.hasOwn(LANG_LABELS, draftLanguage) ? draftLanguage : initialLanguage;
   });
   const [code, setCode] = useState(() => readDraft(draftKey, language) ?? getStarterCode(problemId, language));
   const [notice, setNotice] = useState(() => readDraft(draftKey, language) != null ? "Draft restored" : "");

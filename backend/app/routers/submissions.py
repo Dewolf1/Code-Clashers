@@ -677,6 +677,7 @@ async def submit_code(
                 "attacker_uid": uid, "attacker_name": profile.get("username") or uid,
                 "attacker_clan_id": clan_id, "problem_id": payload.problem_id,
                 "target_position": target["slot_position"], "stars_earned": stars_earned,
+                "language": payload.language,
                 "destruction_pct": destruction_pct, "time_taken_ms": total_time,
                 "submission_id": sub_id, "submitted_at": now.isoformat(),
             }
