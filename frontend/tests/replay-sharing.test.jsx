@@ -28,6 +28,7 @@ const war = {
 };
 
 async function openReplay(event = null, id = warId) {
+  vi.spyOn(api, "getReplayRematch").mockResolvedValue({problem_id:"gate"});
   render(await WarReplayPage({ params: Promise.resolve({ warId: id }), searchParams: Promise.resolve({ event }) }));
   await screen.findByRole("region", { name: "Replay controls" });
 }
@@ -61,6 +62,12 @@ it.each([
   cleanup();
   await openReplay(url.searchParams.get("event"), decodeURIComponent(url.pathname.split("/")[2]));
   expect(screen.getByRole("slider").value).toBe(String(step));
+  if (id === "attack/one") {
+    const retry = await screen.findByRole("link", {name:/Retry attack in practice/});
+    expect(retry.getAttribute("href")).toBe("/wars/ember%20cup/replay/practice?event=attack%2Fone");
+  } else {
+    expect(screen.queryByRole("link", {name:/Retry attack in practice/})).toBeNull();
+  }
   expect(screen.getByRole("button", { name: "Play", exact: true })).toBeTruthy();
   const scoreboard = screen.getByRole("region", { name: "Score at selected action" });
   expect(scoreboard.querySelector('[data-side="a"]').textContent).toContain(`${stars} ★`);

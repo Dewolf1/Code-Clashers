@@ -605,6 +605,36 @@ async def get_war(
     return _read_war(war_id, user["uid"] if user else None)
 
 
+@router.get("/{war_id}/replay-rematch")
+def replay_rematch(war_id: str, event: str):
+    """Read only the public comparison fields for a dated, archived attack."""
+    db = get_db()
+    war = db.collection("wars").document(war_id).get().to_dict()
+    if not war or war.get("status") != WarStatus.ENDED:
+        raise HTTPException(404, "This completed war is unavailable")
+    hit = next((hit for index, hit in enumerate(war.get("attacks", []))
+                if (hit.get("submission_id") or f"attack-{index}") == event and hit.get("submitted_at")), None)
+    if not hit or not hit.get("problem_id"):
+        raise HTTPException(404, "This replay attack has no practice challenge")
+    problem_id = hit["problem_id"]
+    ref = db.collection("problems").document(problem_id)
+    problem = ref.get().to_dict()
+    if problem is None:
+        from app.routers.problems import ensure_seeded_problems
+        ensure_seeded_problems()
+        problem = ref.get().to_dict()
+    if not problem or not problem.get("test_cases"):
+        raise HTTPException(404, "This challenge is unavailable for practice")
+    language = hit.get("language")
+    if not language and hit.get("submission_id") and "/" not in hit["submission_id"]:
+        submission = db.collection("submissions").document(hit["submission_id"]).get().to_dict() or {}
+        if (submission.get("war_id") == war_id and submission.get("problem_id") == problem_id
+                and submission.get("user_uid") == hit.get("attacker_uid")):
+            language = submission.get("language")
+    return {"problem_id": problem_id, "language": language, "stars": hit.get("stars_earned"),
+            "destruction": hit.get("destruction_pct"), "runtime": hit.get("time_taken_ms")}
+
+
 def _war_membership(war, uid, db, read=lambda ref: ref.get()):
     if war["war_id"] == "demo_war":
         return war["clan_a_id"], "leader", []

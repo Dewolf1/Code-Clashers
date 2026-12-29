@@ -408,6 +408,31 @@ class TestPreparationDay(unittest.TestCase):
             beta.send_json({"text": "Beta only"})
             self.assertEqual(beta.receive_json()["text"], "Beta only")
 
+    def test_replay_rematch_uses_archived_metrics_and_only_matching_submission_language(self):
+        uid = self.warriors["mate"]
+        war_id = self.war["war_id"]
+        hit = {"attacker_uid": uid, "attacker_clan_id": self.war["clan_a_id"], "target_position": 1, "problem_id": "prob_two_sum", "submitted_at": datetime.now(timezone.utc),
+               "submission_id": "sub_" + self.suffix, "stars_earned": 1, "time_taken_ms": 74, "destruction_pct": 65}
+        records = [hit, {**hit, "submission_id": "", "language": "ruby"}, {**hit, "submission_id": "gone",
+                   "problem_id": "missing_" + self.suffix}]
+        self.war_ref.update({"attacks": records})
+        def context(event):
+            return self.client.get(self.url + "/replay-rematch", params={"event": event})
+        self.assertEqual(context(hit["submission_id"]).status_code, 404)
+        self.war_ref.update({"status": "ended"})
+        before = self.war_ref.get().to_dict()
+        sub = get_db().collection("submissions").document(hit["submission_id"])
+        sub.set({"war_id": war_id, "problem_id": hit["problem_id"], "user_uid": uid,
+                 "source_code": "private", "language": "go", "test_results": ["private"]})
+        self.assertEqual(context(hit["submission_id"]).json(), {"language": "go", "problem_id": "prob_two_sum",
+                         "runtime": 74, "destruction": 65, "stars": 1})
+        self.assertEqual(context("attack-1").json()["language"], "ruby")
+        sub.update({"war_id": "other"})
+        self.assertIsNone(context(hit["submission_id"]).json()["language"])
+        self.assertEqual(context("gone").status_code, 404)
+        self.assertEqual(context("unknown").status_code, 404)
+        self.assertEqual(before, self.war_ref.get().to_dict())
+
     def test_archived_budget_and_practice_retry_survive_clan_change(self):
         past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
         uid = self.warriors["mate"]

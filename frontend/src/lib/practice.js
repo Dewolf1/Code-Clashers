@@ -1,3 +1,11 @@
+export const LANG_LABELS = {
+  python: "Python 3",
+  javascript: "JavaScript (Node.js)",
+  cpp: "C++ (GCC 17)",
+  java: "Java 21",
+  go: "Go",
+};
+
 export const DIFFICULTIES = ["easy", "medium", "hard"];
 
 const VERDICTS = {
