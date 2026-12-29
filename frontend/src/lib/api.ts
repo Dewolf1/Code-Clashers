@@ -112,6 +112,8 @@ export const api = {
     request(`/wars/${encodeURIComponent(id)}/strategy`, { method: "PUT", body: JSON.stringify(payload) }),
   chooseSpecialization: (warId: string, role: string, previous: string) =>
     request(`/wars/${encodeURIComponent(warId)}/specialization`, {method:"PUT", body:JSON.stringify({role,previous})}),
+  handoff: (id: string, payload: Record<string, unknown>) =>
+    request(`/wars/${encodeURIComponent(id)}/handoff`, {method:"PUT", body:JSON.stringify(payload)}),
   updateTargetPlan: (warId: string, payload: Record<string, unknown>) =>
     request(`/wars/${encodeURIComponent(warId)}/target-plan`, { method: "PUT", body: JSON.stringify(payload) }),
   tagTarget: (warId: string, payload: Record<string, unknown>) =>

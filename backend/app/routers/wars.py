@@ -28,6 +28,7 @@ from app.models.schemas import (
     EndgameRequest,
     TargetTagRequest,
     TargetPlanRequest,
+    HandoffRequest,
     StrategyUpdate,
     Tournament,
     TournamentBracketSlot,
@@ -713,6 +714,12 @@ def _read_war(war_id: str, uid: str | None = None):
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
                    (uid and view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
     if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
+        for base in updated_data["problems"]:
+            if base["assigned_to_clan"] == clan_id:
+                continue
+            offer = _pending_handoff(base, members)
+            if offer and uid in (offer["sender"], offer["recipient"]):
+                view.handoffs.append(offer)
         view.planning_members = sorted(set(members))
         view.planning_revision = plan_revision(view, clan_id)
     return view
@@ -1008,6 +1015,83 @@ async def update_strategy(war_id: str, payload: StrategyUpdate, user: dict = Dep
                                         "ts": time.time()}, recipients=members)
         await clan_chat.broadcast(room, {"type": "plan_changed"}, recipients=members)
     return board
+
+
+def _pending_handoff(base, members):
+    offer = base.get("handoff_offer")
+    if (offer and offer["sender"] == base.get("assigned_warrior_uid")
+            and offer["version"] == base.get("plan_version")
+            and offer["sender"] in members and offer["recipient"] in members):
+        return offer
+    return None
+
+
+@router.put("/{war_id}/handoff")
+async def attack_handoff(war_id: str, payload: HandoffRequest, user: dict = Depends(get_current_user)):
+    uid = user["uid"]
+    db = get_db()
+    ref = db.collection("wars").document(war_id)
+
+    def update(read, save):
+        war = read(ref).to_dict()
+        if not war:
+            raise HTTPException(404, "War not found")
+        clan, _, members = _war_membership(war, uid, db, read)
+        if not clan:
+            raise HTTPException(403, "Only participating clan members can hand off attacks")
+        war, _ = war_engine.update_war_lifecycle(war)
+        if war["status"] != WarStatus.BATTLE or war_id == "demo_war":
+            raise HTTPException(409, "Handoffs require an active clan battle")
+        base = _tactical_base(war, clan, payload.slot_position, enemy=True)
+        if base["assigned_to_clan"] != payload.territory:
+            raise HTTPException(403, "Choose an enemy base")
+        version = base.get("plan_version") or 0
+        if version != payload.version:
+            raise HTTPException(409, "The assignment changed. Review the current target.")
+        pending = _pending_handoff(base, members)
+        action = payload.action
+        if action == "offer":
+            if base.get("assigned_warrior_uid") != uid:
+                raise HTTPException(403, "Only the assigned warrior can offer this base")
+            if pending:
+                raise HTTPException(409, "This base already has a pending handoff")
+            recipient = payload.recipient
+            if not recipient or recipient == uid or recipient not in members:
+                raise HTTPException(422, "Choose another member of your clan")
+        else:
+            if not pending or payload.offer_id != pending["id"]:
+                raise HTTPException(409, "This offer is no longer pending")
+            recipient = pending["recipient"]
+            if uid != (pending["sender"] if action == "cancel" else recipient):
+                raise HTTPException(403, "Only the named warrior can respond")
+
+        if action in ("offer", "accept"):
+            player = read(db.collection("users").document(recipient)).to_dict() or {}
+            if player.get("clan_id") != clan:
+                raise HTTPException(409, "The recipient is no longer in this clan")
+            if sum(a["attacker_uid"] == recipient for a in war.get("attacks", [])) >= settings.MAX_ATTACKS_PER_MEMBER:
+                raise HTTPException(409, "The recipient has no attacks remaining. The assignment stays with its owner.")
+            if any(a["attacker_clan_id"] == clan and a["target_position"] == payload.slot_position
+                   for a in _live_attacks(war)):
+                raise HTTPException(409, "An attack on this base is in progress")
+            if action == "offer":
+                base["handoff_offer"] = {
+                    "id": uuid.uuid4().hex, "territory": payload.territory, "slot_position": payload.slot_position,
+                    "version": version + 1, "sender": uid, "sender_name": base.get("tag") or uid,
+                    "recipient": recipient, "recipient_name": player.get("username") or recipient,
+                }
+            else:
+                base.update(assigned_warrior_uid=recipient, tag=player.get("username") or recipient,
+                            assignment_status="accepted")
+        if action != "offer":
+            base.pop("handoff_offer", None)
+        base["plan_version"] = version + 1
+        save(ref, {"problems": war["problems"]})
+        return clan, members
+
+    clan, members = run_atomic(db, update)
+    await clan_chat.broadcast(f"{war_id}:{clan}", {"type": "plan_changed"}, recipients=members)
+    return {"success": True}
 
 
 @router.put("/{war_id}/target-plan")

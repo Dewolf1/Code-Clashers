@@ -23,6 +23,7 @@ import StarRating from "@/components/StarRating";
 import BattleCamera from "@/components/BattleCamera";
 import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
+import AttackHandoff from "@/components/AttackHandoff";
 import WarChatHUD from "@/components/WarChatHUD";
 import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
@@ -604,6 +605,10 @@ export default function WarRoomClientView({ warId }) {
                 <TargetPlan key={`plan-${targetKey}-${target.plan_version ?? 0}`} warId={warId} target={target} claim={claim} user={user}
                   available={remaining > 0 && !attackers.length} offline={Boolean(error)}
                   onRefresh={() => syncRef.current?.refresh()} />}
+              {battling && enemyTarget && side && !demo && user?.uid && target.assigned_warrior_uid === user.uid &&
+                <AttackHandoff key={targetKey} war={war} uid={user.uid} target={target} roster={roster ?? []}
+                  offer={war.handoffs?.find(h => h.territory === target.assigned_to_clan && h.slot_position === target.slot_position && h.sender === user.uid)}
+                  offline={Boolean(error)} refresh={() => syncRef.current?.refresh()} />}
               {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
               {warning && <p className="battle-notice" role="status">{warning}</p>}
               {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
@@ -642,7 +647,7 @@ export default function WarRoomClientView({ warId }) {
       </section>}
       {battling && needsRoster && <ClanAttackAvailability presence={presence} leader={user.clan_role === "leader"} war={war} roster={roster} targets={enemyBases}
         onSelect={(base) => inspectBase(baseKey(base, war))} onRetry={() => setRevision((value) => value + 1)} />}
-      {canPing && <WarChatHUD key={`${warId}:${side}:${user.uid}`} pingHost={pingHost} onPings={setPings} {...comms} liveOrders onPlanChange={() => syncRef.current?.refresh()} />}
+      {canPing && <WarChatHUD key={`${warId}:${side}:${user.uid}`} pingHost={pingHost} onPings={setPings} {...comms} handoffWar={war} offline={Boolean(error)} liveOrders onPlanChange={() => syncRef.current?.refresh()} />}
     </div>
   );
 }
