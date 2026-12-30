@@ -179,6 +179,17 @@ export default function WarRoomClientView({ warId }) {
   const params = useSearchParams();
   const reportId = params.get("report");
   const { refreshUser } = useUser();
+  const [focusMode, setFocusMode] = useState(false);
+  const [showPanels, setShowPanels] = useState(false);
+  useEffect(() => {
+    try { setFocusMode(localStorage.getItem("coc:battle-focus") === "on"); } catch { /* Storage is optional. */ }
+  }, []);
+  function toggleFocus() {
+    const next = !focusMode;
+    setFocusMode(next);
+    setShowPanels(false);
+    try { localStorage.setItem("coc:battle-focus", next ? "on" : "off"); } catch { /* Keep the session preference. */ }
+  }
   const [pingHost, setPingHost] = useState(null);
   const [pings, setPings] = useState([]);
   const [now, setNow] = useState(Date.now);
@@ -459,11 +470,14 @@ export default function WarRoomClientView({ warId }) {
   );
 
   return (
-    <div className="arena-container battle-page" data-mobile-attack-bar={showMobileAttackBar}>
+    <div className="arena-container battle-page" data-focus={battling && focusMode} data-panels={showPanels} data-mobile-attack-bar={showMobileAttackBar}>
       {(preparing || battling) && side && user && <WarIntro key={user.uid} war={war} uid={user.uid} map={mapRef}
         bypass={Boolean(error || params.get("target") || reportId || inspecting)} />}
       <header className="battle-title">
         <div><span className="battle-kicker">{demo ? "Training exercise" : `${war.war_size}v${war.war_size} Clan War`}</span><h1>War Room</h1></div>
+        {battling && <button type="button" className="btn-secondary" aria-pressed={focusMode} onClick={toggleFocus}>Focus mode</button>}
+        {battling && focusMode && <button type="button" className="battle-text-link" aria-expanded={showPanels}
+          onClick={() => setShowPanels(value => !value)}>{showPanels ? "Hide" : "Show"} support panels</button>}
         {spectator && <Link className="btn-secondary" href={`/wars/${encodeURIComponent(warId)}/broadcast`}>Broadcast</Link>}
         {war.tournament_id && <Link href={`/tournaments?cup=${war.tournament_id}`} className="battle-text-link">Tournament bracket →</Link>}
         <Link href="/wars/history" className="battle-text-link"><Flag size={16} aria-hidden="true" /> War history</Link>
@@ -571,8 +585,8 @@ export default function WarRoomClientView({ warId }) {
           {battling && side && user && remaining > 0 && !error &&
             <TargetSuggestions war={war} user={user} now={now} remaining={remaining} onInspect={inspectBase} />}
         </section>
-        <section ref={intelRef} data-sheet={sheet} onKeyDown={(event) => {
-          if (event.key === "Escape" && window.matchMedia?.("(max-width: 850px)").matches) dismissSheet();
+        <section ref={intelRef} data-sheet={battling && focusMode ? "inline" : sheet} onKeyDown={(event) => {
+          if (!(battling && focusMode) && event.key === "Escape" && window.matchMedia?.("(max-width: 850px)").matches) dismissSheet();
         }} id="selected-war-base" tabIndex={-1} className="battle-intel" aria-label="Selected base">
           <div className="battle-sheet-controls">
             <button type="button" aria-expanded={sheet === "expanded"} aria-controls="base-sheet-content"

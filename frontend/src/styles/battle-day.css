@@ -588,3 +588,15 @@
   @keyframes banner-arrive { from { transform: translateY(-14px); opacity: .25; } }
   @keyframes battlefield-arrive { from { transform: perspective(900px) rotateX(2deg) scale(.98); } }
 }
+
+.battle-page[data-focus="true"][data-panels="false"] :is(.command-drawer, .strategy-board, .prep-plan, .battle-feed, .battle-score-preview) { display: none; }
+.battle-page[data-focus="true"] .battle-intel { border-color: var(--battle-gold); }
+@media (max-width: 850px) {
+  .battle-page[data-focus="true"] .battle-layout { display: flex; flex-direction: column; }
+  .battle-page[data-focus="true"] .battle-intel {
+    order: -1; position: static; max-height: none; overflow: visible;
+    padding: 16px; border-radius: 12px; box-shadow: none;
+  }
+  .battle-page[data-focus="true"] .battle-sheet-controls { display: none; }
+  .battle-page[data-focus="true"] .battle-deploy { display: inline-flex; }
+}

@@ -38,6 +38,13 @@ it("highlights live activity without moving the selection and disables spent att
   bar.getByText("2 attacks left");
   expect(bar.getByRole("link", { name: "Prepare attack" }).getAttribute("href")).toBe("/problems/keep?warId=winter&target=b-2");
 
+  const focus = screen.getByRole("button", { name: "Focus mode" });
+  fireEvent.click(focus);
+  expect(localStorage.getItem("coc:battle-focus")).toBe("on");
+  const panels = screen.getByRole("button", { name: "Show support panels" });
+  fireEvent.click(panels);
+  expect(panels.getAttribute("aria-expanded")).toBe("true");
+
   const openingAttacks = [
     { submission_id: "opening", attacker_uid: "mate", attacker_name: "Mate", attacker_clan_id: "ember",
       target_position: 2, stars_earned: 1, destruction_pct: 40 },
@@ -70,6 +77,12 @@ it("highlights live activity without moving the selection and disables spent att
   fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
   await bar.findByText("0 attacks left");
   expect(bar.getByRole("button", { name: "Prepare attack" }).disabled).toBe(true);
+
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage blocked"); });
+  fireEvent.click(focus);
+  expect(focus.getAttribute("aria-pressed")).toBe("false");
+  expect(bar.getByRole("button", { name: "Prepare attack" }).disabled).toBe(true);
+  localStorage.removeItem("coc:battle-focus");
 
   load.mockResolvedValue({ ...war, status: "ended" });
   fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
