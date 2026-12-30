@@ -741,6 +741,10 @@ def _read_war(war_id: str, uid: str | None = None):
         view.defense_review["spells"] = spell_review(updated_data, clan_id)
     if uid and clan_id and view.status in (WarStatus.PREPARATION, WarStatus.BATTLE):
         view.arsenal = arsenal(updated_data, clan_id, time.time(), previews=True, uid=uid)
+    if uid and clan_id and view.status == WarStatus.BATTLE and war_id != "demo_war":
+        board = _strategy_ref(db, war_id, clan_id).get().to_dict() or {}
+        plan = board.get("published") or {}
+        view.opening_briefing = {"uid": uid, "plan_name": plan.get("name"), "plan_notes": plan.get("notes")}
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
                    (uid and view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
     if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
@@ -935,6 +939,10 @@ def _expire_reservations(war):
             base.pop("reservation")
 
 
+def _strategy_ref(db, war_id, clan):
+    return db.collection("war_strategy").document(f"{len(war_id)}-{war_id}-{clan}")
+
+
 def _strategy_board(war_id, uid, payload=None):
     db = get_db()
     war_ref = db.collection("wars").document(war_id)
@@ -949,7 +957,7 @@ def _strategy_board(war_id, uid, payload=None):
         war, _ = war_engine.update_war_lifecycle(war)
         if war["status"] not in (WarStatus.PREPARATION, WarStatus.BATTLE):
             raise HTTPException(409, "The strategy board closes when the war ends")
-        ref = db.collection("war_strategy").document(f"{len(war_id)}-{war_id}-{clan}")
+        ref = _strategy_ref(db, war_id, clan)
         board = read(ref).to_dict() or {"revision": 0, "drafts": [], "published": None}
         officer = role in ("leader", "elder")
         message = None

@@ -613,3 +613,40 @@ it("refreshes contested reservations and only offers replies to the current assi
   await screen.findByRole("button", { name: /Signal Hill.*Assignment accepted/ });
   expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
 });
+
+it("briefs a warrior on transition and follows revised orders until dismissed", async () => {
+  const base = {assigned_to_clan:"b", slot_position:1, title:"Gate", defense_traps:[]};
+  const war = {war_id:"brief", clan_a_id:"a", clan_b_id:"b", clan_a_name:"Ash", clan_b_name:"Ice",
+    status:"preparation", problems:[base], spells:[], attacks:[], war_size:5};
+  vi.spyOn(api,"getMe").mockResolvedValue({uid:"scout", clan_id:"a"});
+  vi.spyOn(api,"warEvents").mockReturnValue({close:vi.fn()});
+  const load = vi.spyOn(api,"getWar").mockResolvedValue(war);
+  const room = render(<WarRoom warId="brief" />);
+  const refresh = await screen.findByRole("button",{name:"Refresh battlefield"});
+  expect(screen.queryByLabelText("Battle Day briefing")).toBeNull();
+  const battle = {...war,status:"battle",opening_briefing:{uid:"scout"}};
+  load.mockResolvedValue(battle);
+  fireEvent.click(refresh);
+  const briefing = within(await screen.findByLabelText("Battle Day briefing"));
+  briefing.getByText("Awaiting a target assignment");
+  briefing.getByText(/No role recorded/);
+  load.mockResolvedValue({...battle,opening_briefing:{uid:"scout",plan_name:"East gate"},
+    problems:[base,{...base,slot_position:2,title:"Keep",assigned_warrior_uid:"scout"}]});
+  fireEvent.click(refresh);
+  await briefing.findByText(/East gate/);
+  fireEvent.click(briefing.getByRole("button",{name:"Inspect first target"}));
+  within(screen.getByLabelText("Selected base")).getByRole("heading",{name:"Keep"});
+  fireEvent.click(briefing.getByRole("button",{name:"Dismiss briefing"}));
+  room.unmount();
+  const revisit = render(<WarRoom warId="brief" />);
+  await screen.findByText("Open assigned base");
+  expect(screen.queryByLabelText("Battle Day briefing")).toBeNull();
+  revisit.unmount();
+  api.getMe.mockResolvedValue({uid:"other",clan_id:"a"});
+  load.mockResolvedValue({...battle,opening_briefing:{uid:"other",plan_name:"Second wave"}});
+  render(<WarRoom warId="brief" />);
+  await within(await screen.findByLabelText("Battle Day briefing")).findByText(/Second wave/);
+  fireEvent(window,new Event("online"));
+  expect(screen.getByLabelText("Battle Day briefing")).toBeTruthy();
+  localStorage.removeItem('coc:battle-briefing:["brief","scout"]');
+});
