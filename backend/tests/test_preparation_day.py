@@ -502,6 +502,11 @@ for i, n in enumerate(nums):
             ack = board("mate", action="acknowledge", revision=member["revision"])
             self.assertEqual(ack.json()["published"]["acknowledged"], [self.warriors["mate"]])
         self.assertIsNone(board("beta").json()["published"])
+        self.war_ref.update({"status": "battle"})
+        self.assertEqual(self.call("mate").json()["opening_briefing"], {
+            "uid": self.warriors["mate"], "plan_name": "Northern gate", "plan_notes": "Private rally"})
+        self.assertIsNone(self.call("beta").json()["opening_briefing"]["plan_name"])
+        self.assertIsNone(self.call("outsider").json()["opening_briefing"])
         for url in (self.url, self.url + "/broadcast"):
             self.assertNotIn("Private rally", self.client.get(url).text)
         self.war_ref.update({"status": "ended", "elo_settled": True})

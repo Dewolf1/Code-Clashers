@@ -299,6 +299,7 @@ class WarResponse(BaseModel):
     matchup: dict[str, MatchupBanner] | None = None
     defense_review: dict[str, Any] | None = None
     spell_version: int | None = None
+    opening_briefing: dict[str, Any] | None = None
     arsenal: dict[str, Any] | None = None
     handoffs: list[dict[str, Any]] = Field(default_factory=list)
     planning_members: list[str] = Field(default_factory=list)

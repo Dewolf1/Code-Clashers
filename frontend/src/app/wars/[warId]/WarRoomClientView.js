@@ -175,6 +175,29 @@ const MAP_FILTERS = [
 
 const PHASE = { battle: "Battle Day", preparation: "Preparation Day", ended: "War complete", searching: "Searching" };
 
+function OpeningBriefing({ war, target, onInspect }) {
+  const briefing = war.opening_briefing;
+  const storageKey = "coc:battle-briefing:" + JSON.stringify([war.war_id, briefing.uid]);
+  const [dismissed, setDismissed] = useState(() => {
+    try { return localStorage.getItem(storageKey) === "seen"; } catch { return false; }
+  });
+  function dismiss() {
+    setDismissed(true);
+    try { localStorage.setItem(storageKey, "seen"); } catch { /* Dismiss for this visit. */ }
+  }
+  if (dismissed) return null;
+  const role = war.arsenal?.specialization;
+  return <section className="prep-orders" aria-label="Battle Day briefing">
+    <span className="battle-kicker">Battle Day briefing</span>
+    <h2>{target ? `First target · Base ${target.slot_position} · ${target.title}` : "Awaiting a target assignment"}</h2>
+    <p>Locked role · {role?.options?.[role.role]?.name || "No role recorded"}</p>
+    <p>Clan plan · {briefing.plan_name || "No plan published yet"}</p>
+    {briefing.plan_notes && <p>{briefing.plan_notes}</p>}
+    <div className="strategy-actions">{target && <button className="btn-primary" onClick={() => onInspect(baseKey(target, war))}>Inspect first target</button>}
+      <button className="btn-secondary" onClick={dismiss}>Dismiss briefing</button></div>
+  </section>;
+}
+
 export default function WarRoomClientView({ warId }) {
   const params = useSearchParams();
   const reportId = params.get("report");
@@ -500,6 +523,8 @@ export default function WarRoomClientView({ warId }) {
           {war.status === "preparation" && war.preparation_end && <BattleTimer targetTime={war.preparation_end} label="Battle begins in" />}
         </div>
       </section>}
+      {battling && side && user?.uid && war.opening_briefing?.uid === user.uid &&
+        <OpeningBriefing key={JSON.stringify([warId,user.uid])} war={war} target={myTarget} onInspect={inspectBase} />}
       {battling && side && user && <ClutchMode key={`${warId}:${user.uid}`} war={war} side={side} user={user} roster={roster} now={now} onInspect={inspectBase} />}
       {battling && side && user && <details className="command-drawer"><summary>Command dashboard</summary>
         <CommandDashboard now={now} war={war} side={side} user={user}
