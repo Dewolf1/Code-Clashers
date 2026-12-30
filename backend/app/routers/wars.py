@@ -17,6 +17,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.config import settings
 from app.models.schemas import (
+    ReviewPin,
     AttackPresenceRequest,
     CastSpellRequest,
     SpecializationRequest,
@@ -647,6 +648,57 @@ def _war_membership(war, uid, db, read=lambda ref: ref.get()):
     clan = read(db.collection("clans").document(clan_id)).to_dict() or {}
     members = clan.get("member_uids", [])
     return (clan_id, user.get("clan_role"), members) if uid in members else (None, None, [])
+
+
+def _clan_review(war_id, clan_id, uid, change=None):
+    db = get_db()
+
+    def transact(read, save):
+        war = read(db.collection("wars").document(war_id)).to_dict()
+        if not war or war.get("status") != WarStatus.ENDED or war_id == "demo_war":
+            raise HTTPException(404, "This clan review is unavailable")
+        clan, _, members = _war_membership(war, uid, db, read)
+        if clan != clan_id or uid not in members:
+            raise HTTPException(403, "This review belongs to a participating clan")
+        ref = db.collection("war_reviews").document(f"{len(war_id)}-{war_id}-{clan}")
+        pins = (read(ref).to_dict() or {}).get("pins", [])
+        if change is None:
+            return pins
+        # Slot legacy IDs against the same public spell sequence used by the replay.
+        spells = [s for s in war.get("spells", []) if s.get("spell_type") != "recon"]
+        events = [a.get("submission_id") or f"attack-{i}" for i, a in enumerate(war.get("attacks", []))
+                  if a.get("submitted_at")]
+        events.extend(s.get("spell_id") or f"spell-{i}" for i, s in enumerate(spells) if s.get("created_at"))
+        if events.count(change.event) != 1:
+            raise HTTPException(404, "This dated replay event is unavailable")
+        own = next((p for p in pins if p["uid"] == uid and p["event"] == change.event), None)
+        if change.note is None:
+            if own:
+                pins.remove(own)
+        else:
+            note = change.note.strip()
+            if not note:
+                raise HTTPException(422, "Write a note before pinning")
+            if own:
+                own["note"] = note
+            else:
+                profile = read(db.collection("users").document(uid)).to_dict() or {}
+                pins.append({"event": change.event, "uid": uid, "author": profile.get("username") or uid,
+                             "note": note})
+        save(ref, {"pins": pins})
+        return pins
+
+    return run_atomic(db, transact)
+
+
+@router.get("/{war_id}/review/{clan_id}")
+def get_clan_review(war_id: str, clan_id: str, user: dict = Depends(get_current_user)):
+    return _clan_review(war_id, clan_id, user["uid"])
+
+
+@router.put("/{war_id}/review/{clan_id}")
+def update_clan_review(war_id: str, clan_id: str, payload: ReviewPin, user: dict = Depends(get_current_user)):
+    return _clan_review(war_id, clan_id, user["uid"], payload)
 
 
 def _archived_rating(db, collection, doc_id, war_id):

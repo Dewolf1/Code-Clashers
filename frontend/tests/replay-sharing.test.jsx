@@ -207,3 +207,18 @@ it("omits unsupported comeback and budget claims on older records and draws", as
   screen.getByText("Draw");
   expect(screen.queryByText("Comeback")).toBeNull();
 });
+
+it("opens a private review pin at the recorded spell and links back to the recap", async () => {
+  const { default: ClanReview } = await import("@/components/ClanReview");
+  vi.spyOn(api,"clanReview").mockResolvedValue([{uid:"ash",author:"Ash",note:"Good timing",event:"spell & one"}]);
+  render(<ClanReview war={war} uid="ash" clan="a" />);
+  const pin = await screen.findByRole("link",{name:/Freeze/});
+  const url = new URL(pin.href);
+  expect(url.searchParams.get("event")).toBe("spell & one");
+  cleanup();
+  vi.spyOn(api,"getWar").mockResolvedValue(war);
+  render(await WarReplayPage({params:{warId},searchParams:Object.fromEntries(url.searchParams)}));
+  expect((await screen.findByRole("slider")).value).toBe("2");
+  expect(screen.getByRole("link",{name:"Return to clan review"}).hash).toBe("#clan-review");
+  expect(screen.queryByText("Good timing")).toBeNull();
+});
