@@ -228,6 +228,7 @@ export default function WarRoomClientView({ warId }) {
   const intelRef = useRef(null);
   const [impact, setImpact] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
+  const [listView, setListView] = useState(false);
   const [mapFilter, setMapFilter] = useState("all");
   const [spectatorSide, setSpectatorSide] = useState("a");
   const [sawPreparation, setSawPreparation] = useState(false);
@@ -492,6 +493,7 @@ export default function WarRoomClientView({ warId }) {
       .some((base) => matchesTacticalFilter(base, war, { filter: mapFilter, side: team, playerSide: side, playerUid: user?.uid })),
   );
 
+  const territories = ["a", "b"].map((team) => <BattleTerritory listView={listView} keyboardNavigation pings={canPing ? pings : undefined} impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />);
   return (
     <div className="arena-container battle-page" data-focus={battling && focusMode} data-panels={showPanels} data-mobile-attack-bar={showMobileAttackBar}>
       {(preparing || battling) && side && user && <WarIntro key={user.uid} war={war} uid={user.uid} map={mapRef}
@@ -598,10 +600,15 @@ export default function WarRoomClientView({ warId }) {
           {battling && mapFilter !== "all" && !hasFilterMatches && (
             <p className="battle-muted" role="status">No bases match {activeFilterLabel}.</p>
           )}
+          <div className="battle-nav-tools">
+            <button type="button" className="btn-secondary" aria-pressed={listView} onClick={() => setListView(!listView)}>List view</button>
+            <p>On a base, use ↑ or ↓ for the previous or next base, ← or → to jump territories, and Enter or Space to inspect. Tab leaves each base normally.</p>
+          </div>
           <BattleEnvironment war={war}>
+            {listView ? <div className="battle-base-list">{territories}</div> :
             <BattleCamera large={war.war_size >= 10} selected={targetKey}>
-              {["a", "b"].map((team) => <BattleTerritory pings={canPing ? pings : undefined} impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />)}
-            </BattleCamera>
+              {territories}
+            </BattleCamera>}
           </BattleEnvironment>
           <div className="battle-field__bar battle-field__footer"><span>Select a base to inspect its defenses</span>
             {demo && <button type="button" className="battle-demo-reset" disabled={trainingReset} onClick={resetTraining}>Reset training</button>}
