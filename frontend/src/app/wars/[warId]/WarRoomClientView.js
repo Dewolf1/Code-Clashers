@@ -25,6 +25,7 @@ import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
 import AttackHandoff from "@/components/AttackHandoff";
 import WarChatHUD from "@/components/WarChatHUD";
+import ClanReview from "@/components/ClanReview";
 import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
 import "@/styles/preparation.css";
@@ -511,6 +512,8 @@ export default function WarRoomClientView({ warId }) {
       {trainingError && <p className="battle-notice" role="alert">{trainingError}</p>}
       {ended && side && war.defense_review && <DefenseReview review={war.defense_review} roster={roster} war={war} />}
       {ended && <WarResults war={war} playerSide={side} playerUid={user?.uid} />}
+      {ended && side && user?.uid && !demo && <ClanReview key={JSON.stringify([warId,side,user.uid])}
+        war={war} uid={user.uid} clan={war[`clan_${side}_id`]} />}
       {!ended && <section className="battle-scoreboard" aria-label="War score">
         {["a", "b"].map((team) => (
           <div className="battle-score" data-side={team} key={team}>

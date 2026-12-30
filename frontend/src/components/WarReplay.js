@@ -212,7 +212,7 @@ export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl, br
   </>;
 }
 
-export default function WarReplay({ warId, eventId }) {
+export default function WarReplay({ warId, eventId, fromReview }) {
   const [response, setResponse] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -225,7 +225,7 @@ export default function WarReplay({ warId, eventId }) {
   const war = current?.war;
 
   return <div className="arena-container archive-page">
-    <Link href={war ? battleMapUrl(warId) : "/wars/history"} className="battle-text-link"><ArrowLeft size={16} aria-hidden="true" /> {war ? "Match recap" : "War History"}</Link>
+    <Link href={war ? battleMapUrl(warId) + (fromReview ? "#clan-review" : "") : "/wars/history"} className="battle-text-link"><ArrowLeft size={16} aria-hidden="true" /> {war ? (fromReview ? "Return to clan review" : "Match recap") : "War History"}</Link>
     <header className="archive-hero"><div>
       <span className="battle-kicker"><Film size={16} aria-hidden="true" /> War History</span>
       <h1>Battle Replay</h1>

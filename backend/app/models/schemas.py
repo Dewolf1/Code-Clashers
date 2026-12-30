@@ -10,6 +10,11 @@ from pydantic import BaseModel, Field
 from app.config import settings
 
 
+class ReviewPin(BaseModel):
+    event: str = Field(min_length=1, max_length=256)
+    note: str | None = Field(max_length=280)
+
+
 class ErrorEnvelope(BaseModel):
     """Consistent shape returned for API errors."""
 

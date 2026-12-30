@@ -609,3 +609,8 @@
 .battle-base-list .battle-node[aria-pressed="true"] { border-color: var(--battle-gold); }
 .battle-base-list .battle-node__crest { display: none; }
 .battle-base-list .battle-node__intel { width: auto; max-width: none; text-align: start; }
+
+#clan-review fieldset, #clan-review label, #clan-review ul { display: grid; min-width: 0; gap: .6rem; }
+#clan-review fieldset { max-width: 42rem; }
+#clan-review :is(select, textarea) { width: 100%; min-width: 0; padding: .6rem; color: inherit; background: #151c26; border: 1px solid #505862; border-radius: .4rem; }
+#clan-review li { padding-block: .6rem; border-bottom: 1px solid var(--battle-line); overflow-wrap: anywhere; }

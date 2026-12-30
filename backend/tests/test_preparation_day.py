@@ -476,6 +476,33 @@ for i, n in enumerate(nums):
         self.assertEqual(user.get().to_dict(), before)
         self.assertEqual(self.call("mate").json()["unused_attacks"], archived["unused_attacks"])
 
+    def test_private_replay_pins(self):
+        path = "/review/" + self.war["clan_a_id"]
+        def write(actor, note, event="spell-0"):
+            return self.call(actor, "PUT", path, json={"event": event, "note": note})
+        self.assertEqual(write("mate", "Wait").status_code, 404)
+        self.war_ref.update({"status": "ended", "spells": [
+            {"spell_id": "private-recon", "cast_by_clan": self.war["clan_a_id"], "spell_type": "recon", "created_at": "2026-01-01T11:00:00Z"},
+            {"spell_id": "", "cast_by_clan": self.war["clan_a_id"], "spell_type": "freeze", "created_at": "2026-01-01T12:00:00Z"}]})
+        pin = write("mate", "Freeze first").json()
+        self.assertEqual(write("mate", "Freeze first").json(), pin)
+        self.assertEqual(self.call("alpha", path=path).json(), pin)
+        self.assertEqual(write("alpha", None).json(), pin)
+        self.assertEqual(self.call("beta", path=path).status_code, 403)
+        self.assertEqual(self.call("beta", path="/review/" + self.war["clan_b_id"]).json(), [])
+        for endpoint in (self.url, self.url + "/broadcast"):
+            public = self.client.get(endpoint)
+            public.raise_for_status()
+            self.assertNotIn("Freeze first", public.text)
+        self.assertEqual(write("beta", "peek").status_code, 403)
+        self.assertEqual(write("mate", "invalid", "missing").status_code, 404)
+        self.assertEqual(write("mate", "Freeze later").json()[0]["note"], "Freeze later")
+        self.assertEqual(write("mate", None).json(), [])
+        self.assertEqual(write("mate", None).json(), [])
+        get_db().collection("clans").document(self.war["clan_a_id"]).update({"member_uids": []})
+        self.assertEqual(self.call("mate", path=path).status_code, 403)
+        self.assertEqual(write("mate", "after departure").status_code, 403)
+
     def test_strategy_publication_and_clan_privacy(self):
         def board(actor, **payload):
             return self.call(actor, "PUT" if payload else "GET", "/strategy", json=payload or None)
