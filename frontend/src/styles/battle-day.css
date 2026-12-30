@@ -600,3 +600,12 @@
   .battle-page[data-focus="true"] .battle-sheet-controls { display: none; }
   .battle-page[data-focus="true"] .battle-deploy { display: inline-flex; }
 }
+
+.battle-nav-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: .75rem; }
+.battle-nav-tools p { flex: 1 1 16rem; font-size: .85rem; }
+.battle-base-list { display: grid; gap: 1rem; padding: 1rem; background: #151c26; }
+.battle-base-list .battle-nodes { display: grid; grid-template-columns: 1fr; gap: .5rem; }
+.battle-base-list .battle-node { width: 100%; display: flex; align-items: center; flex-wrap: wrap; flex-direction: row; gap: .65rem; padding: .65rem; text-align: start; border: 1px solid #505862; border-radius: .5rem; }
+.battle-base-list .battle-node[aria-pressed="true"] { border-color: var(--battle-gold); }
+.battle-base-list .battle-node__crest { display: none; }
+.battle-base-list .battle-node__intel { width: auto; max-width: none; text-align: start; }

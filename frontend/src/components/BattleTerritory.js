@@ -22,7 +22,7 @@ export function BattleCastle({ destruction = 0, size = 23 }) {
   return <span className="battle-castle" data-damage={damage} style={{ "--castle-size": `${size * 2}px` }} aria-hidden="true" />;
 }
 
-export default function BattleTerritory({ war, pings = [], territoryName, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
+export default function BattleTerritory({ war, keyboardNavigation = false, listView = false, pings = [], territoryName, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
   const clanId = war[`clan_${side}_id`];
   const relation = viewSide ? (side === viewSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
   const territoryLabel = territoryName || (viewSide && !playerSide ? `${relation} · ${war[`clan_${side}_name`]}` : relation);
@@ -30,10 +30,29 @@ export default function BattleTerritory({ war, pings = [], territoryName, now, i
   const bases = war.problems.filter((base) => base.assigned_to_clan === clanId)
     .sort((a, b) => a.slot_position - b.slot_position);
 
+  function navigate(event) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const node = event.target.closest("[data-base-key]");
+    if (!node) return;
+    const section = event.currentTarget;
+    const nodes = [...section.querySelectorAll("[data-base-key]")];
+    const index = nodes.indexOf(node);
+    let next;
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      next = nodes[Math.max(0, Math.min(nodes.length - 1, index + (event.key === "ArrowUp" ? -1 : 1)))];
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const other = section.parentElement.querySelector(`.battle-territory[data-side="${side === "a" ? "b" : "a"}"]`);
+      const targets = other?.querySelectorAll("[data-base-key]");
+      if (targets?.length) next = targets[Math.min(index, targets.length - 1)];
+    } else return;
+    event.preventDefault();
+    next?.focus();
+  }
+
   return (
-    <section className="battle-territory" data-side={side} aria-label={territoryLabel}>
+    <section className="battle-territory" data-side={side} aria-label={territoryLabel} onKeyDown={keyboardNavigation ? navigate : undefined}>
       <header><Shield size={15} aria-hidden="true" /> {territoryLabel}</header>
-      <div className="battle-nodes">
+      <div className="battle-nodes" role={listView ? "list" : undefined}>
         {bases.map((base) => {
           const key = baseKey(base, war);
           const signals = pings.filter(item => item.target === key);
@@ -72,15 +91,16 @@ export default function BattleTerritory({ war, pings = [], territoryName, now, i
           const marker = side === playerSide
             ? base.defense_traps.length ? `${base.defense_traps.length} armed` : "Unarmed"
             : assignment ? "Assigned" : playerSide ? "Open" : "Base";
-          return (
+          const button = (
             <button key={key} data-base-key={key} data-enchanted={spellNames.length > 0} className="battle-node" type="button" disabled={!selectable} aria-pressed={selected === key} data-recent={latest === key || recentBases?.has(key)}
               data-attacked={attackers.length > 0} data-filter-match={filtering ? Boolean(matches) : undefined}
-              aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}${ping ? `, ${signalText}` : ""}${matches ? ", filter match" : ""}`}
+              aria-label={`Base ${base.slot_position}, ${base.title}, ${preparing ? marker : intel ? details.join(", ") : `${stars} of 3 stars`}${ping ? `, ${signalText}` : ""}${matches ? ", filter match" : ""}${keyboardNavigation ? `, ${territoryLabel}` : ""}`}
               onClick={() => onSelect(key)}>
               <span key={hit?.id ?? "rest"} className="battle-node__crest" data-impact={hit ? "hit" : undefined}>
                 <BattleCastle destruction={destruction} />
                 <small>{selected === key && <span aria-hidden="true">◆ </span>}{String(base.slot_position).padStart(2, "0")}</small>
               </span>
+              {listView && <strong>Base {base.slot_position} · {base.title}</strong>}
               {preparing ? <span className="prep-node-label" data-ready={side === playerSide ? base.defense_traps.length > 0 : Boolean(assignment)}>{marker}</span> : <StarRating stars={stars} size={12} animate={hit?.gained > 0} animateFrom={hit?.from} />}
               {ping && <span key={ping.id} className="map-ping" title={signalText} aria-hidden="true">
                 <span><span className="ping-initial">{ping.sender.slice(0, 1)}</span>
@@ -94,6 +114,7 @@ export default function BattleTerritory({ war, pings = [], territoryName, now, i
               </span>}
             </button>
           );
+          return listView ? <div key={key} role="listitem">{button}</div> : button;
         })}
         {bases.length === 0 && <p className="battle-muted">No bases deployed.</p>}
       </div>

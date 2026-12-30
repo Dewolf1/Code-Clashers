@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import WarRoom from "@/app/wars/[warId]/WarRoomClientView";
 import { sounds } from "@/lib/sounds";
@@ -189,9 +190,18 @@ it("explains when a tactical map filter matches no bases and clears on All bases
 
   const filters = within(await screen.findByRole("group", { name: "Tactical map filters" }));
   await filters.findByRole("button", { name: "My assigned targets" });
+  const keyboard = userEvent.setup();
+  const toggle = screen.getByRole("button", {name:"List view"});
+  toggle.focus();
+  await keyboard.keyboard("{Enter}");
+  expect(document.activeElement).toBe(toggle);
+  expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(2);
   const gate = screen.getByRole("button", { name: /Gate/ });
   const keep = screen.getByRole("button", { name: /Base 1, Keep/ });
-  fireEvent.click(keep);
+  gate.focus();
+  await keyboard.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(keep);
+  await keyboard.keyboard("{Enter}");
   expect(keep.getAttribute("aria-pressed")).toBe("true");
 
   for (const label of ["My assigned targets", "Active spells"]) {
@@ -209,7 +219,7 @@ it("explains when a tactical map filter matches no bases and clears on All bases
   expect([gate, keep].every((base) => base.dataset.filterMatch === undefined)).toBe(true);
 });
 
-it("lets spectators switch clan perspectives while keeping inspections public and read-only", async () => {
+it.each([false,true])("keeps spectator inspections public across perspectives (list view %s)", async listView => {
   const war = {
     war_id: "winter", war_size: 5, status: "battle", clan_a_id: "ember", clan_b_id: "river",
     clan_a_name: "Ember", clan_b_name: "River", attacks: [],
@@ -232,6 +242,7 @@ it("lets spectators switch clan perspectives while keeping inspections public an
   render(<WarRoom warId="winter" />);
 
   const controls = within(await screen.findByRole("group", { name: "Spectator perspective" }));
+  if (listView) fireEvent.click(screen.getByRole("button", {name:"List view"}));
   screen.getByRole("region", { name: "Allied territory · Ember" });
   fireEvent.click(screen.getByRole("button", { name: /Base 1, Keep/ }));
   const selected = within(screen.getByRole("region", { name: "Selected base" }));
