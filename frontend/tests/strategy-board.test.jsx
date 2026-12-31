@@ -25,3 +25,27 @@ it("creates an ordered route with the keyboard and reviews it before publishing"
   await user.click(screen.getByRole("button",{name:"Publish assignments"}));
   expect(write).toHaveBeenLastCalledWith("w",{action:"publish", draft_id:"draft", revision:1});
 });
+
+it("refreshes the published diff on reconnect, inspects the new base and acknowledges its revision", async () => {
+  const user = userEvent.setup();
+  const target = {slot_position:7,title:"Keep"};
+  const board = {revision:6,officer:false,drafts:[],published:{revision:4,name:"Sweep",routes:[],acknowledged:[]},personal_changes:[]};
+  const next = {...board,revision:9,published:{...board.published,revision:8},personal_changes:[
+    {slot:3,previous:"mate",current:null},{slot:7,previous:"captain",current:"mate"}]};
+  const load = vi.spyOn(api,"getStrategy").mockResolvedValue(board);
+  const ack = vi.spyOn(api,"updateStrategy").mockResolvedValue({...next,published:{...next.published,acknowledged:["mate"]}});
+  const inspect = vi.fn();
+  render(<StrategyBoard warId="w" uid="mate" roster={[{uid:"captain",name:"Ash"}]} targets={[target]} onInspect={inspect} />);
+  await user.click(screen.getByRole("button",{name:/Clan strategy board/}));
+  await screen.findByText("No changes to your targets in this plan.");
+  load.mockResolvedValue(next);
+  window.dispatchEvent(new Event("online"));
+  await screen.findByText(/Reassigned to you from Ash/);
+  screen.getByText(/Removed from your plan/);
+  expect(inspect).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button",{name:"Inspect base 7"}));
+  expect(inspect).toHaveBeenCalledWith(target);
+  await user.click(screen.getByRole("button",{name:"Acknowledge plan"}));
+  expect(ack).toHaveBeenCalledWith("w",{action:"acknowledge",revision:8});
+  expect((await screen.findByRole("button",{name:"Acknowledged"})).disabled).toBe(true);
+});

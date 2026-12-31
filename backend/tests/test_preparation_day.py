@@ -536,6 +536,19 @@ for i, n in enumerate(nums):
         self.assertIsNone(self.call("outsider").json()["opening_briefing"])
         for url in (self.url, self.url + "/broadcast"):
             self.assertNotIn("Private rally", self.client.get(url).text)
+        mate, leader = self.warriors["mate"], self.warriors["alpha"]
+        first = [{"slot": 1, "previous": None, "current": mate}]
+        self.assertEqual(board("mate").json()["personal_changes"], first)
+        self.assertEqual(board("alpha").json()["personal_changes"], [])
+        revised = board("alpha", **{**draft, "revision": member["revision"], "draft_id": saved["id"],
+                                   "routes": [dict(slot=1, uid=leader, version=1), dict(slot=2, uid=mate, version=0)]})
+        revised.raise_for_status()
+        self.assertEqual(board("mate").json()["personal_changes"], first)
+        board("alpha", action="publish", revision=revised.json()["revision"], draft_id=saved["id"]).raise_for_status()
+        self.assertEqual(board("mate").json()["personal_changes"], [
+            {"slot": 1, "previous": mate, "current": leader}, {"slot": 2, "previous": None, "current": mate}])
+        self.assertEqual(board("mate", action="acknowledge", revision=member["revision"]).status_code, 409)
+        self.assertIsNone(board("beta").json()["personal_changes"])
         self.war_ref.update({"status": "ended", "elo_settled": True})
         self.assertEqual(board("alpha").status_code, 409)
 
