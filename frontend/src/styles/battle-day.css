@@ -614,3 +614,8 @@
 #clan-review fieldset { max-width: 42rem; }
 #clan-review :is(select, textarea) { width: 100%; min-width: 0; padding: .6rem; color: inherit; background: #151c26; border: 1px solid #505862; border-radius: .4rem; }
 #clan-review li { padding-block: .6rem; border-bottom: 1px solid var(--battle-line); overflow-wrap: anywhere; }
+
+.target-watchlist summary { cursor: pointer; padding-block: .65rem; }
+.target-watchlist ul { display: grid; gap: .65rem; }
+.target-watchlist li { border-inline-start: 2px solid var(--battle-gold); padding-inline-start: .8rem; overflow-wrap: anywhere; }
+.target-watchlist li p { margin-block: .35rem; }
