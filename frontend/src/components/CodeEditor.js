@@ -7,6 +7,7 @@ import Editor from "@monaco-editor/react";
 import StarRating from "./StarRating";
 import PracticeResults from "./PracticeResults";
 import { api } from "@/lib/api";
+import { readDraft, saveDraft, isTemporaryDraft, unfinishedDraft } from "@/lib/editor-drafts";
 import { LANG_LABELS } from "@/lib/practice";
 import { sounds } from "@/lib/sounds";
 
@@ -190,33 +191,7 @@ function getStarterCode(problemId, lang) {
   return GENERIC_STARTERS[lang] || GENERIC_STARTERS.python;
 }
 
-// Preserve failed writes across client-side navigation, including a switch
-// between two slots that happen to use the same challenge.
-const unsavedDrafts = new Map();
 
-function saveDraft(key, field, value) {
-  const id = `${key}:${field}`;
-  try {
-    localStorage.setItem(id, value);
-    unsavedDrafts.delete(id);
-  } catch {
-    unsavedDrafts.set(id, value);
-  }
-}
-
-function isTemporaryDraft(key, language) {
-  return Boolean(key && (unsavedDrafts.has(`${key}:language`) || unsavedDrafts.has(`${key}:${language}`)));
-}
-
-function readDraft(key, field) {
-  const id = `${key}:${field}`;
-  if (unsavedDrafts.has(id)) return unsavedDrafts.get(id);
-  try {
-    return key ? localStorage.getItem(`${key}:${field}`) : null;
-  } catch {
-    return null;
-  }
-}
 
 function RadarLoader({ label = "Compiling & executing solution..." }) {
   return (
@@ -468,6 +443,7 @@ export default function CodeEditor({
   submissionError = "",
   attackDisabled = false,
   draftKey = null,
+  assignedWarrior,
   initialLanguage = "python",
   onDraftChange = null,
   onStorageFailure = null,
@@ -475,7 +451,7 @@ export default function CodeEditor({
   const problemId = problem?.problem_id;
   useEffect(() => { if (submissionError) toast.error(submissionError); }, [submissionError]);
   const [language, setLanguage] = useState(() => {
-    const draftLanguage = readDraft(draftKey, "language");
+    const draftLanguage = (warId && unfinishedDraft(draftKey)?.language) || readDraft(draftKey, "language");
     return Object.hasOwn(LANG_LABELS, draftLanguage) ? draftLanguage : initialLanguage;
   });
   const [code, setCode] = useState(() => readDraft(draftKey, language) ?? getStarterCode(problemId, language));
@@ -603,6 +579,7 @@ export default function CodeEditor({
     setCode(value);
     if (draftKey) {
       saveDraft(draftKey, language, value);
+      if (warId) saveDraft(draftKey, "resume", JSON.stringify({ language, edited: Date.now(), assigned: assignedWarrior ?? null }));
       updateDraftStatus(language, "Saved on this device");
     }
   };
