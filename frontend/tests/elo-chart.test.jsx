@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import EloChart from "@/components/EloChart";
 
 afterEach(cleanup);
@@ -39,4 +39,22 @@ it("hides a non-finite delta", () => {
 
   expect(container.querySelector("[data-direction]")).toBeNull();
   expect(container.textContent).not.toContain("NaN");
+});
+
+it("keeps the selected point valid when the history shrinks", () => {
+  const history = [1200, 1215, 1230].map((elo) => snapshot({ elo }));
+  const { container, rerender } = render(<EloChart history={history} />);
+  fireEvent.change(screen.getByLabelText(/Explore rating history/), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText(/Explore rating history/), { target: { value: "2" } });
+  expect(screen.getByText(/1230 ELO/)).toBeTruthy();
+
+  rerender(<EloChart history={history.slice(0, 1)} />);
+
+  const slider = screen.getByLabelText(/Explore rating history/);
+  expect(screen.getByText(/1200 ELO/)).toBeTruthy();
+  expect(slider.value).toBe("0");
+  expect(slider.max).toBe("0");
+
+  rerender(<EloChart history={[]} />);
+  expect(container.innerHTML).toBe("");
 });

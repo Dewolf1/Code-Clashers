@@ -15,7 +15,7 @@ export default function EloChart({ history }) {
   const top = 14;
   const bottom = 24;
   const last = history.length - 1;
-  const current = index ?? last;
+  const current = Math.min(index ?? last, last);
   const point = history[current];
   const ratings = history.map((snapshot) => snapshot.elo);
   const high = Math.ceil((Math.max(...ratings) + 8) / 10) * 10;
