@@ -603,7 +603,7 @@ export default function WarRoomClientView({ warId }) {
           onRefresh={() => syncRef.current?.refresh()} />}
       {(preparing || battling) && side && user && !demo &&
         <StrategyBoard key={`${warId}:${user.uid}:${side}:${user.clan_role}`} warId={warId} uid={user.uid}
-          roster={roster || []} targets={enemyBases} onPublish={() => syncRef.current?.refresh()} />}
+          roster={roster || []} targets={enemyBases} onInspect={base => inspectBase(baseKey(base, war))} onPublish={() => syncRef.current?.refresh()} />}
       {preparing && side && !demo && <ClanBattlePlan presence={presence} war={war} roster={roster ?? []} targets={enemyBases} uid={user?.uid}
         offline={Boolean(error)} onSelect={(base) => inspectBase(baseKey(base, war))}
         onRefresh={() => setRevision((value) => value + 1)} />}

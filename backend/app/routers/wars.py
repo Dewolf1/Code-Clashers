@@ -1052,11 +1052,21 @@ def _strategy_board(war_id, uid, payload=None):
                 else:
                     _publish_routes(war, clan, members, draft["routes"], read, db)
                     save(war_ref, {"problems": war["problems"], "preparation_ready": war.get("preparation_ready", {})})
+                    board["previous_routes"] = (board.get("published") or {}).get("routes", [])
                     board["published"] = {**draft, "revision": board["revision"], "acknowledged": []}
                     message = f"Strategy published · {draft['name']} · " + ", ".join(
                         f"Base {r['slot']}" for r in draft["routes"])
                 save(ref, board)
-        return clan, members, {**board, "officer": officer, "drafts": board["drafts"] if officer else []}, message
+        published = board["published"]
+        changes = None
+        if published and "previous_routes" in board:
+            before = {r["slot"]: r["uid"] for r in board["previous_routes"]}
+            after = {r["slot"]: r["uid"] for r in published["routes"]}
+            changes = [{"slot": slot, "previous": before.get(slot), "current": after.get(slot)}
+                       for slot in sorted(before.keys() | after.keys())
+                       if before.get(slot) != after.get(slot) and uid in (before.get(slot), after.get(slot))]
+        return clan, members, {"revision": board["revision"], "published": published, "personal_changes": changes,
+                               "officer": officer, "drafts": board["drafts"] if officer else []}, message
 
     return run_atomic(db, transact)
 

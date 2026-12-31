@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import "@/styles/strategy-board.css";
 
-function Board({ warId, uid, roster, targets, onPublish }) {
+function Board({ warId, uid, roster, targets, onPublish, onInspect }) {
   const [board, setBoard] = useState(null);
   const [edit, setEdit] = useState(null);
   const [review, setReview] = useState(null);
@@ -81,6 +81,21 @@ function Board({ warId, uid, roster, targets, onPublish }) {
       {published ? <>
         <strong>{published.name}</strong>{routeList(published.routes)}
         {published.notes && <p className="strategy-notes">{published.notes}</p>}
+        <section aria-label="Your assignment changes">
+          <h3>Your assignments · Revision {published.revision}</h3>
+          {board.personal_changes == null ? <p>Earlier assignment history is unavailable.</p>
+            : board.personal_changes.length === 0 ? <p>No changes to your targets in this plan.</p>
+            : <ul>{board.personal_changes.map(change => {
+              const base = targets.find(item => item.slot_position === change.slot);
+              const added = change.current === uid;
+              return <li key={change.slot}>
+                <strong>Base {change.slot}{base && ` · ${base.title}`}</strong>{" · "}
+                {added ? (change.previous ? `Reassigned to you from ${nameOf(change.previous)}` : "Added to your plan")
+                  : change.current ? `Reassigned to ${nameOf(change.current)}` : "Removed from your plan"}
+                {added && base && <button type="button" onClick={() => onInspect(base)}>Inspect base {change.slot}</button>}
+              </li>;
+            })}</ul>}
+        </section>
         <p>{published.acknowledged.length} acknowledged</p>
         <button disabled={published.acknowledged.includes(uid)} onClick={() =>
           submit({ action:"acknowledge", revision:published.revision })}>
