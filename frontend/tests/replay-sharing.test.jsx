@@ -222,3 +222,34 @@ it("opens a private review pin at the recorded spell and links back to the recap
   expect(screen.getByRole("link",{name:"Return to clan review"}).hash).toBe("#clan-review");
   expect(screen.queryByText("Good timing")).toBeNull();
 });
+
+it("follows one territory slot while keeping intervening scores from the whole war", async () => {
+  const user = userEvent.setup();
+  const home = {assigned_to_clan:"a",slot_position:1,title:"Home"};
+  const rival = {...war.attacks[0],submission_id:"counter",attacker_clan_id:"b",attacker_name:"Rival",submitted_at:"2026-08-01T12:01:30Z"};
+  const wall = {...war.spells[0],spell_id:"wall",spell_type:"defensive_wall",cast_by_clan:"b"};
+  vi.spyOn(api,"getWar").mockResolvedValue({...war,problems:[...war.problems,home],attacks:[...war.attacks,rival],spells:[wall]});
+  vi.spyOn(api,"getReplayRematch").mockResolvedValue({});
+  render(await WarReplayPage({params:{warId},searchParams:{base:"b-1",event:"attack/one"}}));
+  const timeline = within(await screen.findByRole("region",{name:"Timeline"}));
+  expect(timeline.queryByText("Rival")).toBeNull();
+  expect(timeline.getAllByRole("listitem")).toHaveLength(3);
+  await user.click(screen.getByRole("button",{name:"Next action"}));
+  const score = screen.getByRole("region",{name:"Score at selected action"});
+  expect(score.querySelector('[data-side="b"]').textContent).toContain("2 ★");
+  expect(screen.getByRole("link",{name:"Open full timeline"}).search).toBe("?event=wall");
+  await user.click(screen.getByRole("button",{name:"Next action"}));
+  expect(score.querySelector('[data-side="a"]').textContent).toContain("3 ★");
+  await user.click(screen.getByRole("button",{name:"Previous action"}));
+  expect(screen.getByRole("link",{name:"Open full timeline"}).search).toBe("?event=wall");
+});
+
+it("explains an undated-only base without borrowing another base's actions", async () => {
+  const home = {assigned_to_clan:"a",slot_position:1,title:"Home"};
+  vi.spyOn(api,"getWar").mockResolvedValue({...war,problems:[...war.problems,home],
+    attacks:[...war.attacks,{...war.attacks[0],attacker_clan_id:"b",submitted_at:null}]});
+  render(await WarReplayPage({params:{warId},searchParams:{base:"a-1"}}));
+  await screen.findByText("No dated attacks or spells for this base.");
+  screen.getByText(/1 recorded action has no timestamp/);
+  expect(screen.getByRole("link",{name:"Open full timeline"}).search).toBe("");
+});
