@@ -25,6 +25,8 @@ import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
 import AttackHandoff from "@/components/AttackHandoff";
 import WarChatHUD from "@/components/WarChatHUD";
+import { unfinishedDraft, warDraftKey } from "@/lib/editor-drafts";
+import { LANG_LABELS } from "@/lib/practice";
 import TargetComparison from "@/components/TargetComparison";
 import TargetWatchlist from "@/components/TargetWatchlist";
 import ClanReview from "@/components/ClanReview";
@@ -415,6 +417,18 @@ export default function WarRoomClientView({ warId }) {
     || preferredEnemy
     || war?.problems[0];
   const targetKey = target && baseKey(target, war);
+  const draftKey = side && user?.uid && target?.problem_id && target.assigned_to_clan === war[`clan_${enemy}_id`]
+    ? warDraftKey(user.uid, warId, targetKey, target.problem_id) : null;
+  const [draftRevision, setDraftRevision] = useState(0);
+  useEffect(() => {
+    if (!draftKey) return;
+    function refreshDraft(event) {
+      if (!event.key || event.key.startsWith(draftKey + ":")) setDraftRevision(value => value + 1);
+    }
+    window.addEventListener("storage", refreshDraft);
+    return () => window.removeEventListener("storage", refreshDraft);
+  }, [draftKey]);
+  const draft = useMemo(() => unfinishedDraft(draftKey), [draftKey, draftRevision]);
   const scouting = inspecting && targetKey;
   const presence = useClanPresence(warId, needsRoster ? user.uid : null, war?.status,
     scouting ? "scouting" : "online", scouting || null);
@@ -452,6 +466,14 @@ export default function WarRoomClientView({ warId }) {
     return { canAttack, claim, attackers, warning, checkTarget, attackUrl };
   }
   const { canAttack, claim, attackers, warning, checkTarget, attackUrl } = attackFor(target);
+
+  const draftChanges = draft ? [
+    ended && "The war has ended. Your draft is saved.",
+    !ended && draft.meta && draft.meta.assigned !== (target.assigned_warrior_uid ?? null) &&
+      `Assignment changed · ${target.tag || target.assigned_warrior_uid || "Unassigned"}`,
+    best?.stars_earned === 3 && "All three stars have been earned on this base.",
+  ].filter(Boolean).join(" · ") : "";
+  const attackLabel = draft ? "Continue coding" : "Prepare attack";
 
   const canCompare = Boolean(battling && side && user?.uid);
   const comparisonScope = JSON.stringify([warId,side,user?.uid]);
@@ -690,8 +712,13 @@ export default function WarRoomClientView({ warId }) {
                   offer={war.handoffs?.find(h => h.territory === target.assigned_to_clan && h.slot_position === target.slot_position && h.sender === user.uid)}
                   offline={Boolean(error)} refresh={() => syncRef.current?.refresh()} />}
               {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
+              {draft && <div className="battle-notice" aria-label="Saved attack draft">
+                <strong>Saved draft · {LANG_LABELS[draft.language]}</strong>
+                {Number.isFinite(draft.meta?.edited) && <p>Last edited {new Date(draft.meta.edited).toLocaleString()}</p>}
+                {draftChanges && <p>{draftChanges}</p>}
+              </div>}
               {warning && <p className="battle-notice" role="status">{warning}</p>}
-              {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
+              {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> {attackLabel}</Link>
                 : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended || Date.parse(war.battle_end) <= now ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
               {battling && <ScorePreview key={`preview-${targetKey}`} war={war} target={target} best={best} />}
               {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
@@ -718,11 +745,12 @@ export default function WarRoomClientView({ warId }) {
       {showMobileAttackBar && <section className="battle-mobile-attack" aria-label="Battle Day attack controls">
         <button type="button" className="battle-mobile-attack__target" aria-controls="selected-war-base" onClick={() => inspectBase(targetKey)}>
           <strong title={target.title}>Base {target.slot_position} · {target.title}</strong>
+          {draft && <span>Saved draft · {LANG_LABELS[draft.language]} {draftChanges}</span>}
           {warning && <span>{warning}</span>}
           <span>{remaining} {remaining === 1 ? "attack" : "attacks"} left</span>
         </button>
         {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary">
-          <Swords size={16} aria-hidden="true" /> Prepare attack
+          <Swords size={16} aria-hidden="true" /> {attackLabel}
         </Link> : <button className="btn-primary" type="button" disabled>Prepare attack</button>}
       </section>}
       {battling && needsRoster && <ClanAttackAvailability presence={presence} leader={user.clan_role === "leader"} war={war} roster={roster} targets={enemyBases}

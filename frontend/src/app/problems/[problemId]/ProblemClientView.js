@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { saveDraft, warDraftKey } from "@/lib/editor-drafts";
 import CodeEditor from "@/components/CodeEditor";
 import BattleReport from "@/components/BattleReport";
 import BattleTimer from "@/components/BattleTimer";
@@ -207,6 +208,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
         target_slot: target.slot_position, telemetry: telemetry || null,
       });
       setSubmissionResult(result);
+      saveDraft(draftKey, "resume", JSON.stringify({submitted:true}));
       setReport(result);
       void sync.current.refresh();
     } catch (err) {
@@ -229,7 +231,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
     const best = bestAttack(base, war);
     return !(best?.stars_earned === 3 && best.destruction_pct === 100);
   }) : [];
-  const draftKey = player ? `coc:draft:${player.uid}:${warId}:${targetKey}:${problemId}` : null;
+  const draftKey = player ? warDraftKey(player.uid, warId, targetKey, problemId) : null;
   return <div className="space-y-5 attack-workspace">
     <header className="battle-workspace__header">
       <div><Link onClick={guardNavigation} href={battleMapUrl(warId, targetKey)} className="battle-text-link">← Battlefield</Link><h1>Attack Workspace</h1></div>
@@ -279,7 +281,7 @@ function WarProblemView({ problemId, warId, targetKey }) {
         <ChallengeBrief problem={problem} />
       </div>
       <div className="min-w-0 lg:col-span-7">
-        {player && <CodeEditor onStorageFailure={setTemporary} key={draftKey || "war-editor"} problem={problem} warId={warId}
+        {player && <CodeEditor assignedWarrior={target?.assigned_warrior_uid} onStorageFailure={setTemporary} key={draftKey || "war-editor"} problem={problem} warId={warId}
           onDraftChange={() => setSubmissionResult(null)} onSubmit={handleSubmit} isSubmitting={isSubmitting} submissionResult={submissionResult}
           attackDisabled={!canAttack} draftKey={draftKey} />}
       </div>

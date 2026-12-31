@@ -712,3 +712,32 @@ it("compares watched and mapped enemy bases independently of inspection and refr
   expect(field.getByRole("button",{name:/^Base 2, Keep/}).getAttribute("aria-pressed")).toBe("true");
   localStorage.removeItem('coc:watchlist:["scout","compare"]');
 });
+
+it("resumes only the selected warrior and base draft, with current assignment and phase", async () => {
+  const base = {assigned_to_clan:"b",slot_position:1,title:"Gate",problem_id:"gate",defense_traps:[],assigned_warrior_uid:"mate",tag:"Mate"};
+  const war = {war_id:"resume",status:"battle",war_size:5,clan_a_id:"a",clan_b_id:"b",clan_a_name:"Ash",clan_b_name:"Ice",
+    problems:[base,{...base,slot_position:2,title:"Tower"}],spells:[],attacks:[
+      {attacker_clan_id:"a",attacker_uid:"mate",target_position:1,stars_earned:3,destruction_pct:100}]};
+  const key = "coc:draft:scout:resume:b-1:gate";
+  localStorage.setItem(key+":go","draft");
+  localStorage.setItem(key+":resume",JSON.stringify({edited:12345,language:"go",assigned:"scout"}));
+  localStorage.setItem("coc:draft:other:resume:b-2:gate:python","private");
+  const load = vi.spyOn(api,"getWar").mockResolvedValue(war);
+  vi.spyOn(api,"getMe").mockResolvedValue({uid:"scout",clan_id:"a"});
+  vi.spyOn(api,"warEvents").mockReturnValue({close:vi.fn()});
+  render(<WarRoom warId="resume" />);
+  const field = within(await screen.findByRole("region",{name:"Battlefield"}));
+  fireEvent.click(field.getByRole("button",{name:/^Base 1, Gate/}));
+  const panel = within(await screen.findByRole("region",{name:"Selected base"}));
+  expect((await panel.findByRole("link",{name:"Continue coding"})).getAttribute("href")).toBe("/problems/gate?warId=resume&target=b-1");
+  panel.getByText(/Assignment changed · Mate.*All three stars/);
+  panel.getByText(/Last edited/);
+  fireEvent.click(field.getByRole("button",{name:/^Base 2, Tower/}));
+  expect(panel.queryByText("Continue coding")).toBeNull();
+  fireEvent.click(field.getByRole("button",{name:/^Base 1, Gate/}));
+  load.mockResolvedValue({...war,status:"ended"});
+  fireEvent.click(field.getByRole("button",{name:"Refresh battlefield"}));
+  await panel.findByText(/The war has ended. Your draft is saved/);
+  expect(panel.queryByText("Continue coding")).toBeNull();
+  localStorage.clear();
+});
