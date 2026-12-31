@@ -22,7 +22,7 @@ export function BattleCastle({ destruction = 0, size = 23 }) {
   return <span className="battle-castle" data-damage={damage} style={{ "--castle-size": `${size * 2}px` }} aria-hidden="true" />;
 }
 
-export default function BattleTerritory({ war, keyboardNavigation = false, listView = false, pings = [], territoryName, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
+export default function BattleTerritory({ war, onCompare, comparisonSlots, keyboardNavigation = false, listView = false, pings = [], territoryName, now, impact, side, playerSide, viewSide = playerSide, selected, latest, recentBases, onSelect, selectable = true, showBattleIntel = false, filter = "all", playerUid }) {
   const clanId = war[`clan_${side}_id`];
   const relation = viewSide ? (side === viewSide ? "Allied territory" : "Enemy territory") : `Clan ${side.toUpperCase()}`;
   const territoryLabel = territoryName || (viewSide && !playerSide ? `${relation} · ${war[`clan_${side}_name`]}` : relation);
@@ -114,6 +114,13 @@ export default function BattleTerritory({ war, keyboardNavigation = false, listV
               </span>}
             </button>
           );
+          if (onCompare) return <div key={key} className="battle-node-pick" role={listView ? "listitem" : undefined}>
+            {button}
+            <button type="button" className="battle-text-link" disabled={comparisonSlots.includes(key)}
+              aria-label={`Compare base ${base.slot_position}, ${base.title}`} onClick={() => onCompare(key)}>
+              {comparisonSlots.includes(key) ? "Added" : comparisonSlots.every(Boolean) ? "Replace target 2" : "Compare"}
+            </button>
+          </div>;
           return listView ? <div key={key} role="listitem">{button}</div> : button;
         })}
         {bases.length === 0 && <p className="battle-muted">No bases deployed.</p>}

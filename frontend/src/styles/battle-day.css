@@ -619,3 +619,13 @@
 .target-watchlist ul { display: grid; gap: .65rem; }
 .target-watchlist li { border-inline-start: 2px solid var(--battle-gold); padding-inline-start: .8rem; overflow-wrap: anywhere; }
 .target-watchlist li p { margin-block: .35rem; }
+
+.target-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; padding: .75rem; background: #141b25; }
+.target-comparison__base { min-width: 0; padding: .7rem; border: 1px solid var(--battle-line); border-top-color: var(--battle-gold); border-radius: .5rem; overflow-wrap: anywhere; }
+.target-comparison label, .target-comparison dl { display: grid; gap: .2rem; }
+.target-comparison select { min-width: 0; width: 100%; padding: .45rem; background: #202935; }
+.target-comparison dt { margin-top: .55rem; font-size: .8rem; color: var(--battle-gold); }
+.target-comparison dd { margin: 0; }
+.target-comparison :is(.btn-primary,.battle-text-link) { margin-top: .6rem; max-width: 100%; white-space: normal; }
+.battle-node-pick { display: grid; align-content: start; min-width: 0; }
+.battle-node-pick > .battle-text-link { justify-self: center; font-size: .8rem; min-height: 2.5rem; }
