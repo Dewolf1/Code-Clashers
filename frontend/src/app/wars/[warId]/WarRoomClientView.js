@@ -25,6 +25,7 @@ import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
 import AttackHandoff from "@/components/AttackHandoff";
 import WarChatHUD from "@/components/WarChatHUD";
+import TargetWatchlist from "@/components/TargetWatchlist";
 import ClanReview from "@/components/ClanReview";
 import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
 import PreparationPanel, { ReconReport } from "@/components/PreparationPanel";
@@ -530,6 +531,8 @@ export default function WarRoomClientView({ warId }) {
       </section>}
       {battling && side && user?.uid && war.opening_briefing?.uid === user.uid &&
         <OpeningBriefing key={JSON.stringify([warId,user.uid])} war={war} target={myTarget} onInspect={inspectBase} />}
+      {(battling || ended) && side && user?.uid && <TargetWatchlist key={JSON.stringify(["watchlist",warId,user.uid])}
+        war={war} uid={user.uid} target={target} offline={Boolean(error)} onInspect={inspectBase} />}
       {battling && side && user && <ClutchMode key={`${warId}:${user.uid}`} war={war} side={side} user={user} roster={roster} now={now} onInspect={inspectBase} />}
       {battling && side && user && <details className="command-drawer"><summary>Command dashboard</summary>
         <CommandDashboard now={now} war={war} side={side} user={user}
