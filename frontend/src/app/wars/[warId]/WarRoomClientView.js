@@ -25,6 +25,7 @@ import BattleEnvironment from "@/components/BattleEnvironment";
 import BattleTerritory, { BattleCastle, matchesTacticalFilter } from "@/components/BattleTerritory";
 import AttackHandoff from "@/components/AttackHandoff";
 import WarChatHUD from "@/components/WarChatHUD";
+import TargetComparison from "@/components/TargetComparison";
 import TargetWatchlist from "@/components/TargetWatchlist";
 import ClanReview from "@/components/ClanReview";
 import { ClanAttackAvailability, BaseAttackHistory, BattleFeed, BattleSpells, SpectatorSpellEffects, WarResults } from "@/components/BattleDay";
@@ -231,6 +232,8 @@ export default function WarRoomClientView({ warId }) {
   const [impact, setImpact] = useState(null);
   const [recentBases, setRecentBases] = useState(null);
   const [listView, setListView] = useState(false);
+  const [comparison, setComparison] = useState(null);
+  const compareRef = useRef(null);
   const [mapFilter, setMapFilter] = useState("all");
   const [spectatorSide, setSpectatorSide] = useState("a");
   const [sawPreparation, setSawPreparation] = useState(false);
@@ -432,17 +435,37 @@ export default function WarRoomClientView({ warId }) {
   const enemyTarget = side && target?.assigned_to_clan === war[`clan_${enemy}_id`];
   const previousRecon = enemyTarget && war.spells.find((spell) => spell.spell_type === "recon" &&
     spell.cast_by_clan === war[`clan_${side}_id`] && spell.target_slot === target.slot_position);
-  const canAttack = user && enemyTarget && remaining > 0 && war.status === "battle" && !error;
   const showMobileAttackBar = Boolean(battling && side && user && target);
-  const claim = battling && enemyTarget && reservationAt(target, now);
-  const attackers = activeAttackers(war, target, now);
-  const teammates = attackers.filter((entry) => entry.attacker_uid !== user?.uid);
-  const warning = canAttack && teammates.length
-    ? `Already attacking · ${teammates.map((entry) => entry.attacker_name).join(", ")}` : canAttack && claim && claim.uid !== user.uid ? `Reserved by ${claim.name}` : "";
-  function checkTarget(event) {
-    if (warning && !window.confirm(`${warning}. Prepare an attack anyway?`)) event.preventDefault();
+  function attackFor(base) {
+    const eligible = user && side && base?.assigned_to_clan === war[`clan_${enemy}_id`];
+    const canAttack = eligible && remaining > 0 && battling && !(Date.parse(war.battle_end) <= now) && !error;
+    const claim = battling && eligible && reservationAt(base, now);
+    const attackers = activeAttackers(war, base, now);
+    const teammates = attackers.filter(entry => entry.attacker_uid !== user?.uid);
+    const warning = canAttack && teammates.length
+      ? `Already attacking · ${teammates.map(entry => entry.attacker_name).join(", ")}`
+      : canAttack && claim && claim.uid !== user.uid ? `Reserved by ${claim.name}` : "";
+    function checkTarget(event) {
+      if (warning && !window.confirm(`${warning}. Prepare an attack anyway?`)) event.preventDefault();
+    }
+    const attackUrl = base && `/problems/${encodeURIComponent(base.problem_id)}?${new URLSearchParams({warId, target:baseKey(base,war)})}`;
+    return { canAttack, claim, attackers, warning, checkTarget, attackUrl };
   }
-  const attackUrl = target && `/problems/${encodeURIComponent(target.problem_id)}?${new URLSearchParams({ warId, target: targetKey })}`;
+  const { canAttack, claim, attackers, warning, checkTarget, attackUrl } = attackFor(target);
+
+  const canCompare = Boolean(battling && side && user?.uid);
+  const comparisonScope = JSON.stringify([warId,side,user?.uid]);
+  const comparing = canCompare && comparison?.scope === comparisonScope;
+  const slots = comparing ? comparison.slots.map(key => enemyBases.some(base => baseKey(base,war) === key) ? key : "") : ["",""];
+  function changeSlot(index, key) {
+    const next = [...slots];
+    next[index] = key;
+    setComparison({scope:comparisonScope, slots:next});
+  }
+  function addCandidate(key) {
+    if (!slots.includes(key)) changeSlot(slots[0] ? 1 : 0, key);
+    compareRef.current?.focus();
+  }
 
   async function resetTraining() {
     setTrainingReset(true);
@@ -495,7 +518,7 @@ export default function WarRoomClientView({ warId }) {
       .some((base) => matchesTacticalFilter(base, war, { filter: mapFilter, side: team, playerSide: side, playerUid: user?.uid })),
   );
 
-  const territories = ["a", "b"].map((team) => <BattleTerritory listView={listView} keyboardNavigation pings={canPing ? pings : undefined} impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />);
+  const territories = ["a", "b"].map((team) => <BattleTerritory onCompare={comparing && team === enemy ? addCandidate : undefined} comparisonSlots={slots} listView={listView} keyboardNavigation pings={canPing ? pings : undefined} impact={battling ? impact : null} now={now} key={team} war={war} side={team} playerSide={side} viewSide={viewSide} selected={targetKey} recentBases={battling ? recentBases : null} onSelect={(key) => inspectBase(key, false)} showBattleIntel={battling} filter={mapFilter} playerUid={user?.uid} />);
   return (
     <div className="arena-container battle-page" data-focus={battling && focusMode} data-panels={showPanels} data-mobile-attack-bar={showMobileAttackBar}>
       {(preparing || battling) && side && user && <WarIntro key={user.uid} war={war} uid={user.uid} map={mapRef}
@@ -532,7 +555,8 @@ export default function WarRoomClientView({ warId }) {
       {battling && side && user?.uid && war.opening_briefing?.uid === user.uid &&
         <OpeningBriefing key={JSON.stringify([warId,user.uid])} war={war} target={myTarget} onInspect={inspectBase} />}
       {(battling || ended) && side && user?.uid && <TargetWatchlist key={JSON.stringify(["watchlist",warId,user.uid])}
-        war={war} uid={user.uid} target={target} offline={Boolean(error)} onInspect={inspectBase} />}
+        war={war} uid={user.uid} target={target} offline={Boolean(error)} onInspect={inspectBase}
+        onCompare={canCompare ? addCandidate : undefined} comparisonSlots={slots} enemyClan={war[`clan_${enemy}_id`]} />}
       {battling && side && user && <ClutchMode key={`${warId}:${user.uid}`} war={war} side={side} user={user} roster={roster} now={now} onInspect={inspectBase} />}
       {battling && side && user && <details className="command-drawer"><summary>Command dashboard</summary>
         <CommandDashboard now={now} war={war} side={side} user={user}
@@ -610,6 +634,10 @@ export default function WarRoomClientView({ warId }) {
             <button type="button" className="btn-secondary" aria-pressed={listView} onClick={() => setListView(!listView)}>List view</button>
             <p>On a base, use ↑ or ↓ for the previous or next base, ← or → to jump territories, and Enter or Space to inspect. Tab leaves each base normally.</p>
           </div>
+          {canCompare && <button type="button" ref={compareRef} className="btn-secondary" aria-expanded={Boolean(comparing)}
+            onClick={() => setComparison(comparing ? null : {scope:comparisonScope, slots:["",""]})}>Compare targets</button>}
+          {comparing && <TargetComparison war={war} bases={enemyBases} slots={slots} changeSlot={changeSlot}
+            attackFor={attackFor} onInspect={inspectBase} />}
           <BattleEnvironment war={war}>
             {listView ? <div className="battle-base-list">{territories}</div> :
             <BattleCamera large={war.war_size >= 10} selected={targetKey}>
@@ -664,7 +692,7 @@ export default function WarRoomClientView({ warId }) {
               {previousRecon && <details className="prep-brief w-full"><summary>Recon report</summary><ReconReport scan={previousRecon} /></details>}
               {warning && <p className="battle-notice" role="status">{warning}</p>}
               {canAttack ? <Link href={attackUrl} onClick={checkTarget} className="btn-primary battle-deploy"><Swords size={18} aria-hidden="true" /> Prepare attack</Link>
-                : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
+                : <p className="battle-muted">{error ? "Reconnect to attack." : !user && demo ? "Connecting to the training profile…" : !side ? "Only clan members can attack." : !enemyTarget ? "Select an enemy base to attack." : ended || Date.parse(war.battle_end) <= now ? "This war has ended." : war.status !== "battle" ? "Attacks open during Battle Day." : "You’ve used all your attacks."}</p>}
               {battling && <ScorePreview key={`preview-${targetKey}`} war={war} target={target} best={best} />}
               {battling && side && user && <BattleSpells key={targetKey} war={war} base={target}
                 clanId={war[`clan_${side}_id`]} officer={demo || ["leader", "elder"].includes(user.clan_role)}

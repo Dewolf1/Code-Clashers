@@ -43,7 +43,7 @@ function changes(before, after) {
   return messages;
 }
 
-export default function TargetWatchlist({ war, uid, target, onInspect, offline }) {
+export default function TargetWatchlist({ war, uid, target, onInspect, offline, onCompare, comparisonSlots = [], enemyClan }) {
   const key = "coc:watchlist:" + JSON.stringify([uid,war.war_id]);
   const [list, setList] = useState(() => readList(key));
   const [temporary, setTemporary] = useState(() => sessionLists.has(key));
@@ -82,6 +82,9 @@ export default function TargetWatchlist({ war, uid, target, onInspect, offline }
     <details><summary>Watched bases ({rows.length}) · {unread} changed</summary>
       {rows.length ? <ul>{rows.map(({slot,base,current,updates}) => <li key={slot}>
         <button type="button" className="battle-text-link" onClick={() => onInspect(slot)}>Inspect {war[`clan_${slot[0]}_name`]} base {base.slot_position} · {base.title}</button>
+        {onCompare && base.assigned_to_clan === enemyClan && <button type="button" className="battle-text-link"
+          onClick={() => onCompare(slot)}>{comparisonSlots.includes(slot) ? "View comparison for" :
+            comparisonSlots.length === 2 && comparisonSlots.every(Boolean) ? "Replace target 2 with" : "Compare"} base {base.slot_position} · {base.title}</button>}
         <p>{updates.length ? updates.join(" · ") : "No changes since last review."}</p>
         {updates.length > 0 && <button type="button" disabled={offline} aria-label={`Mark reviewed: ${base.title}`} onClick={() => update(slot,current)}>Mark reviewed</button>}
       </li>)}</ul> : <p>Watch a base before coding to see what changed when you return.</p>}

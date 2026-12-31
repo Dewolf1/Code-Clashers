@@ -661,3 +661,54 @@ it("briefs a warrior on transition and follows revised orders until dismissed", 
   expect(screen.getByLabelText("Battle Day briefing")).toBeTruthy();
   localStorage.removeItem('coc:battle-briefing:["brief","scout"]');
 });
+
+it("compares watched and mapped enemy bases independently of inspection and refreshes their attack options", async () => {
+  const bases = [
+    {assigned_to_clan:"a",slot_position:1,title:"Home",defense_traps:[]},
+    {assigned_to_clan:"b",slot_position:1,title:"Gate",problem_id:"gate",defense_traps:[],tag:"Ash"},
+    {assigned_to_clan:"b",slot_position:2,title:"Keep",problem_id:"keep",defense_traps:[]},
+  ];
+  const war = {war_id:"compare",war_size:5,clan_a_id:"a",clan_b_id:"b",clan_a_name:"Ash",clan_b_name:"Ice",
+    status:"battle",problems:bases,attacks_per_member:1,
+    attacks:[{submission_id:"old",attacker_clan_id:"a",attacker_uid:"mate",target_position:1,stars_earned:2,destruction_pct:84}],
+    spells:[{spell_id:"spell",spell_type:"freeze",cast_by_clan:"a",target_slot:1}],
+    active_attacks:[{attacker_clan_id:"a",attacker_uid:"mate",attacker_name:"Mate",target_position:2,expires_at:Date.now()/1000+120}]};
+  const load = vi.spyOn(api,"getWar").mockResolvedValue(war);
+  vi.spyOn(api,"getMe").mockResolvedValue({uid:"scout",clan_id:"a"});
+  vi.spyOn(api,"warEvents").mockReturnValue({close:vi.fn()});
+  const confirm = vi.spyOn(window,"confirm").mockReturnValue(false);
+  render(<WarRoom warId="compare" />);
+  const field = within(await screen.findByRole("region",{name:"Battlefield"}));
+  const watch = within(await screen.findByRole("region",{name:"Private target watchlist"}));
+  fireEvent.click(field.getByRole("button",{name:/^Base 1, Gate/}));
+  fireEvent.click(watch.getByRole("button",{name:/Watch base 1/}));
+  fireEvent.click(field.getByRole("button",{name:/^Base 1, Home/}));
+  fireEvent.click(watch.getByText(/Watched bases/));
+  fireEvent.click(watch.getByRole("button",{name:/Compare base 1 · Gate/}));
+  const panel = within(screen.getByRole("region",{name:"Enemy target comparison"}));
+  expect(panel.getByLabelText("Target 1").value).toBe("b-1");
+  expect(within(panel.getByLabelText("Target 2")).getByRole("option",{name:/Gate/}).disabled).toBe(true);
+  expect(field.queryByRole("button",{name:/Compare base 1, Home/})).toBeNull();
+  fireEvent.click(field.getByRole("button",{name:"Compare base 2, Keep"}));
+  panel.getByText("3★ adds 1 clan star");
+  panel.getByText("Beat 84% at 2★");
+  panel.getByText("Freeze");
+  panel.getByText("Assigned to Ash");
+  panel.getByText("Mate");
+  const prepare = panel.getAllByRole("link",{name:"Prepare attack"})[1];
+  expect(prepare.getAttribute("href")).toBe("/problems/keep?warId=compare&target=b-2");
+  fireEvent.click(prepare);
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Already attacking · Mate"));
+  const hit = {submission_id:"new",attacker_clan_id:"a",attacker_uid:"scout",target_position:2,stars_earned:3,destruction_pct:100};
+  load.mockResolvedValue({...war,attacks:[...war.attacks,hit]});
+  fireEvent.click(field.getByRole("button",{name:"Refresh battlefield"}));
+  await panel.findByText("All 3 stars earned");
+  panel.getByText("Destruction already at 100%");
+  expect(panel.getAllByRole("button",{name:"Prepare attack"}).every(b => b.disabled)).toBe(true);
+  expect(field.getByRole("button",{name:/^Base 1, Home/}).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(panel.getByLabelText("Target 1"),{target:{value:""}});
+  expect(panel.queryByText("Beat 84% at 2★")).toBeNull();
+  fireEvent.click(panel.getByRole("button",{name:"Inspect base 2"}));
+  expect(field.getByRole("button",{name:/^Base 2, Keep/}).getAttribute("aria-pressed")).toBe("true");
+  localStorage.removeItem('coc:watchlist:["scout","compare"]');
+});
