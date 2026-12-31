@@ -302,7 +302,8 @@ it("tracks the selected base’s scoring attempt and unlocks its dated replay li
   fireEvent.click(screen.getByRole("button", { name: "Refresh battlefield" }));
   const link = await history.findByRole("link", { name: "Replay attack 2 by Flint" });
   expect(link.getAttribute("href")).toBe("/wars/winter/replay?event=best%2Fattack");
-  expect(history.getAllByRole("link")).toHaveLength(2);
+  expect(history.getAllByRole("link", {name:/Replay attack/})).toHaveLength(2);
+  expect(history.getByRole("link", {name:"Follow this base in replay"}).getAttribute("href")).toBe("/wars/winter/replay?base=b-1");
   fireEvent.click(screen.getByRole("button", { name: /Base 1, Gate/ }));
   expect(history.getAllByRole("listitem")).toHaveLength(1);
   history.getByText("1. Other");

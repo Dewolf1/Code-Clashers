@@ -122,20 +122,23 @@ function ReplayShare({ path }) {
   </div>;
 }
 
-export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl, broadcast = false }) {
-  const { events, undated } = useMemo(() => replayTimeline(war), [war]);
+export function ReplayPlayer({ war, warId, eventId, baseId, linkToReplay = replayUrl, broadcast = false }) {
+  const timeline = useMemo(() => replayTimeline(war), [war]);
+  const followed = baseId && war.problems.find(base => baseKey(base, war) === baseId);
+  const events = baseId ? timeline.events.filter(item => followed && item.base === followed) : timeline.events;
+  const undated = baseId ? timeline.undated.filter(item => followed && item.base === followed) : timeline.undated;
   const [step, setStep] = useState(() => eventId ? events.findIndex((event) => event.id === eventId) + 1 : 0);
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [selection, setSelection] = useState(null);
   const event = events[step - 1];
-  const selected = selection?.step === step ? selection.key : event?.base && baseKey(event.base, war);
+  const selected = selection?.step === step ? selection.key : event?.base ? baseKey(event.base, war) : baseId;
   const target = war.problems.find((base) => baseKey(base, war) === selected);
-  const { frame, score } = replayFrame(war, events, step);
+  const { frame, score } = replayFrame(war, timeline.events, baseId && event ? timeline.events.indexOf(event) + 1 : step);
   const best = target && bestAttack(target, frame);
   const spells = target ? spellsForBase(frame, target) : [];
   const atEnd = step === events.length;
-  const sharePath = linkToReplay(warId, event?.id);
+  const sharePath = baseId ? replayUrl(warId, event?.id, baseId) : linkToReplay(warId, event?.id);
   const missingEvent = eventId && !events.some((entry) => entry.id === eventId);
 
   useEffect(() => {
@@ -153,6 +156,11 @@ export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl, br
   }
 
   return <>
+    {baseId && <section className="prep-orders" aria-label="Base replay">
+      <h2>{followed ? `${war[`clan_${baseId[0]}_name`]} · Base ${followed.slot_position} · ${followed.title}` : "Base unavailable"}</h2>
+      <p>Follow attacks and spells on this base. Scores include all dated war actions up to the selected moment.</p>
+      <Link className="battle-text-link" href={replayUrl(warId,event?.id)}>Open full timeline</Link>
+    </section>}
     {missingEvent && <p className="battle-notice" role="status">That replay action is unavailable. Replay opened at the beginning.</p>}
     {undated.length > 0 && <details className="replay-undated">
       <summary>{undated.length} recorded {undated.length === 1 ? "action has" : "actions have"} no timestamp</summary>
@@ -208,11 +216,11 @@ export function ReplayPlayer({ war, warId, eventId, linkToReplay = replayUrl, br
         </aside>
         <Timeline events={events} step={step} onStep={goTo} />
       </div>
-    </> : <p className="battle-muted archive-empty">No timed battle actions are available for this war.</p>}
+    </> : <p className="battle-muted archive-empty">{baseId ? "No dated attacks or spells for this base." : "No timed battle actions are available for this war."}</p>}
   </>;
 }
 
-export default function WarReplay({ warId, eventId, fromReview }) {
+export default function WarReplay({ warId, eventId, baseId, fromReview }) {
   const [response, setResponse] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -235,6 +243,6 @@ export default function WarReplay({ warId, eventId, fromReview }) {
       : !war ? <p className="battle-notice" role="alert">{current.error.status === 404 ? "This war is unavailable." : "The replay could not load."}
         {current.error.status !== 404 && <> <button onClick={() => setRetry((value) => value + 1)}>Retry</button></>}</p>
       : war.status !== "ended" ? <p className="battle-muted archive-empty">Replay opens after the war ends. <Link href={battleMapUrl(warId)} className="battle-text-link">Open live War Room</Link></p>
-      : <ReplayPlayer war={war} warId={warId} eventId={eventId} />}
+      : <ReplayPlayer war={war} warId={warId} eventId={eventId} baseId={baseId} />}
   </div>;
 }

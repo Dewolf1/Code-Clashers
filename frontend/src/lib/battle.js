@@ -184,9 +184,12 @@ export function attackingBase(war, attack) {
     opposingClan(war, attack.attacker_clan_id) === base.assigned_to_clan);
 }
 
-export function replayUrl(warId, eventId) {
+export function replayUrl(warId, eventId, baseId) {
   const path = `/wars/${encodeURIComponent(warId)}/replay`;
-  return eventId ? `${path}?${new URLSearchParams({ event: eventId })}` : path;
+  const query = new URLSearchParams();
+  if (eventId) query.set("event", eventId);
+  if (baseId) query.set("base", baseId);
+  return query.size ? `${path}?${query}` : path;
 }
 
 export function battleActivity(war) {

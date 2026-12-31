@@ -183,6 +183,8 @@ export function BaseAttackHistory({ war, base, best }) {
   const attempts = battleActivity(war).filter((event) => event.type === "attack" && event.base === base);
   return <section className="base-attack-history" aria-label="Base attack history">
     <h3>Attack history</h3>
+    {war.status === "ended" && <Link className="battle-text-link" href={replayUrl(war.war_id, null, baseKey(base, war))}>
+      Follow this base in replay</Link>}
     {attempts.length ? <ol>{attempts.map(({ data, id, title, at }, index) => (
       <li key={id}>
         <strong>{index + 1}. {title}</strong>
