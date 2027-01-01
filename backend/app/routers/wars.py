@@ -17,6 +17,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.config import settings
 from app.models.schemas import (
+    ReviewAssignmentCreate,
     ReviewPin,
     AttackPresenceRequest,
     CastSpellRequest,
@@ -650,18 +651,23 @@ def _war_membership(war, uid, db, read=lambda ref: ref.get()):
     return (clan_id, user.get("clan_role"), members) if uid in members else (None, None, [])
 
 
+def _review_context(db, read, war_id, clan_id, uid):
+    war = read(db.collection("wars").document(war_id)).to_dict()
+    if not war or war.get("status") != WarStatus.ENDED or war_id == "demo_war":
+        raise HTTPException(404, "This clan review is unavailable")
+    clan, role, members = _war_membership(war, uid, db, read)
+    if clan != clan_id or uid not in members:
+        raise HTTPException(403, "This review belongs to a participating clan")
+    ref = db.collection("war_reviews").document(f"{len(war_id)}-{war_id}-{clan}")
+    pins = (read(ref).to_dict() or {}).get("pins", [])
+    return war, role, members, ref, pins
+
+
 def _clan_review(war_id, clan_id, uid, change=None):
     db = get_db()
 
     def transact(read, save):
-        war = read(db.collection("wars").document(war_id)).to_dict()
-        if not war or war.get("status") != WarStatus.ENDED or war_id == "demo_war":
-            raise HTTPException(404, "This clan review is unavailable")
-        clan, _, members = _war_membership(war, uid, db, read)
-        if clan != clan_id or uid not in members:
-            raise HTTPException(403, "This review belongs to a participating clan")
-        ref = db.collection("war_reviews").document(f"{len(war_id)}-{war_id}-{clan}")
-        pins = (read(ref).to_dict() or {}).get("pins", [])
+        war, _, _, ref, pins = _review_context(db, read, war_id, clan_id, uid)
         if change is None:
             return pins
         # Slot legacy IDs against the same public spell sequence used by the replay.
@@ -699,6 +705,60 @@ def get_clan_review(war_id: str, clan_id: str, user: dict = Depends(get_current_
 @router.put("/{war_id}/review/{clan_id}")
 def update_clan_review(war_id: str, clan_id: str, payload: ReviewPin, user: dict = Depends(get_current_user)):
     return _clan_review(war_id, clan_id, user["uid"], payload)
+
+
+@router.post("/{war_id}/review/{clan_id}/assign")
+def assign_review_rematch(war_id: str, clan_id: str, payload: ReviewAssignmentCreate, user: dict = Depends(get_current_user)):
+    db = get_db()
+
+    def assign(read, save):
+        war, role, members, ref, pins = _review_context(db, read, war_id, clan_id, user["uid"])
+        clan = read(db.collection("clans").document(clan_id)).to_dict()
+        if role != "leader" or clan.get("leader_uid") != user["uid"]:
+            raise HTTPException(403, "Only the clan leader can assign rematches")
+        member = read(db.collection("users").document(payload.assignee)).to_dict() or {}
+        if payload.assignee not in members or member.get("clan_id") != clan_id:
+            raise HTTPException(409, "Choose a current clan member")
+        pin = next((p for p in pins if p["uid"] == payload.author and p["event"] == payload.event), None)
+        if not pin:
+            raise HTTPException(404, "Review pin unavailable")
+        hit = next((a for i, a in enumerate(war.get("attacks", []))
+                    if (a.get("submission_id") or f"attack-{i}") == payload.event and a.get("submitted_at")), None)
+        problem = hit and hit.get("problem_id")
+        if not problem or not (read(db.collection("problems").document(problem)).to_dict() or {}).get("test_cases"):
+            raise HTTPException(409, "This pin has no available practice challenge")
+        goal = payload.goal.strip()
+        if not goal:
+            raise HTTPException(422, "Write a practice goal")
+        old = pin.get("assignment", {})
+        if old.get("uid") != payload.assignee or old.get("goal") != goal:
+            pin["assignment"] = {"id": uuid.uuid4().hex, "uid": payload.assignee,
+                                 "name": member.get("username") or payload.assignee,
+                                 "goal": goal, "problem": problem, "result": None}
+            save(ref, {"pins": pins})
+        return pins
+
+    return run_atomic(db, assign)
+
+
+def assigned_rematch(db, read, war, clan, assignment_id, uid):
+    archive, _, _, ref, pins = _review_context(db, read, war, clan, uid)
+    for pin in pins:
+        task = pin.get("assignment")
+        if task and task["id"] == assignment_id and task["uid"] == uid:
+            if not any((hit.get("submission_id") or f"attack-{i}") == pin["event"] and hit.get("submitted_at")
+                       and hit.get("problem_id") == task["problem"] for i, hit in enumerate(archive.get("attacks", []))):
+                raise HTTPException(404, "The assigned replay attack is unavailable")
+            return ref, pins, pin, task
+    raise HTTPException(404, "This assignment is unavailable for this warrior")
+
+
+@router.get("/{war_id}/review/{clan_id}/assignment/{assignment_id}")
+def open_review_assignment(war_id: str, clan_id: str, assignment_id: str, user: dict = Depends(get_current_user)):
+    db = get_db()
+    _, _, pin, task = run_atomic(db, lambda read, save: assigned_rematch(db, read, war_id, clan_id, assignment_id, user["uid"]))
+    original = replay_rematch(war_id, pin["event"])
+    return {**original, "goal": task["goal"], "event": pin["event"]}
 
 
 def _archived_rating(db, collection, doc_id, war_id):

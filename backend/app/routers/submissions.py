@@ -530,6 +530,17 @@ async def submit_code(
     from app.routers.problems import ensure_seeded_problems
     ensure_seeded_problems()
 
+    assignment = payload.review_assignment
+    if assignment:
+        from app.routers.wars import assigned_rematch
+        if not payload.practice_retry or payload.war_id or payload.duel_id:
+            raise HTTPException(400, "Assigned rematches require a practice retry")
+        def check_assignment(read):
+            ref, pins, _, task = assigned_rematch(db, read, assignment.war, assignment.clan, assignment.id, uid)
+            if task["problem"] != payload.problem_id:
+                raise HTTPException(409, "Choose the assigned challenge")
+            return ref, pins, task
+        run_atomic(db, lambda read, save: check_assignment(read))
     if payload.practice_retry and (payload.war_id or payload.duel_id):
         raise HTTPException(400, "Practice retries cannot target a match")
     if payload.duel_id:
@@ -701,6 +712,12 @@ async def submit_code(
             save(war_ref, {**scores, "attacks": war["attacks"], "active_attacks": active,
                            "problems": war["problems"]})
 
+        if assignment:
+            ref, pins, task = check_assignment(read)
+            if task["result"] is None:
+                task["result"] = {key: submission_record[key] for key in
+                                  ("submission_id", "status", "language", "stars_earned", "destruction_pct", "total_time_ms")}
+                save(ref, {"pins": pins})
         participants = []
         if payload.duel_id:
             participants = record_duel(db, read, save, uid, payload, passed_count,

@@ -476,6 +476,51 @@ for i, n in enumerate(nums):
         self.assertEqual(user.get().to_dict(), before)
         self.assertEqual(self.call("mate").json()["unused_attacks"], archived["unused_attacks"])
 
+    def test_assigned_rematch_records_only_the_assignees_first_judged_retry(self):
+        self.client = TestClient(app, client=("review-rematch-test", 50000))
+        from app.routers.problems import ensure_seeded_problems
+        ensure_seeded_problems()
+        clan = self.war["clan_a_id"]
+        mate = self.warriors["mate"]
+        review = "/review/" + clan
+        self.war_ref.update({"status": "ended", "attacks": [{
+            "submission_id": "hit", "submitted_at": datetime.now(timezone.utc), "problem_id": "prob_two_sum",
+            "attacker_uid": mate, "attacker_clan_id": clan, "target_position": 1}]})
+        self.call("mate", "PUT", review, json={"event":"hit", "note":"Try again"}).raise_for_status()
+        payload = {"author":mate, "event":"hit", "assignee":mate, "goal":"Improve runtime"}
+        def assign(actor):
+            return self.call(actor, "POST", review + "/assign", json=payload)
+        self.assertEqual(assign("mate").status_code, 403)
+        self.assertEqual(assign("beta").status_code, 403)
+        task = assign("alpha").json()[0]["assignment"]
+        self.assertEqual(assign("alpha").json()[0]["assignment"], task)
+        opened = review + "/assignment/" + task["id"]
+        self.assertEqual(self.call("mate", path=opened).json()["goal"], payload["goal"])
+        self.assertEqual(self.call("alpha", path=opened).status_code, 404)
+        original = self.war_ref.get().to_dict()
+        profile = get_db().collection("users").document(mate)
+        before = profile.get().to_dict()
+        def submit(actor, **extra):
+            return self.client.post("/api/submissions", headers={"Authorization":"Bearer " + self.warriors[actor]},
+                json={"problem_id":"prob_two_sum", "language":"python", "source_code":"print(0)", "practice_retry":True,
+                      "review_assignment":{"war":self.war["war_id"], "clan":clan, "id":task["id"]}, **extra})
+        self.assertEqual(submit("alpha").status_code, 404)
+        self.assertEqual(submit("mate", practice_retry=False).status_code, 400)
+        self.assertEqual(submit("mate", problem_id="wrong").status_code, 409)
+        first = submit("mate")
+        first.raise_for_status()
+        submit("mate").raise_for_status()
+        recorded = self.call("alpha", path=review).json()[0]["assignment"]["result"]
+        self.assertEqual(recorded["submission_id"], first.json()["submission_id"])
+        self.assertEqual(recorded["status"], first.json()["status"])
+        self.assertEqual(profile.get().to_dict(), before)
+        self.assertEqual(self.war_ref.get().to_dict(), original)
+        self.war_ref.update({"attacks":[]})
+        self.assertEqual(assign("alpha").status_code, 409)
+        self.assertEqual(self.call("mate", path=opened).status_code, 404)
+        profile.update({"clan_id":"elsewhere"})
+        self.assertEqual(submit("mate").status_code, 403)
+
     def test_private_replay_pins(self):
         path = "/review/" + self.war["clan_a_id"]
         def write(actor, note, event="spell-0"):

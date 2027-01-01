@@ -10,6 +10,19 @@ from pydantic import BaseModel, Field
 from app.config import settings
 
 
+class ReviewAssignmentCreate(BaseModel):
+    event: str = Field(min_length=1, max_length=256)
+    author: str = Field(min_length=1, max_length=128)
+    assignee: str = Field(min_length=1, max_length=128)
+    goal: str = Field(min_length=1, max_length=200)
+
+
+class ReviewAssignmentRef(BaseModel):
+    war: str = Field(min_length=1, max_length=128, pattern=r"^[^/]+$")
+    clan: str = Field(min_length=1, max_length=128, pattern=r"^[^/]+$")
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
 class ReviewPin(BaseModel):
     event: str = Field(min_length=1, max_length=256)
     note: str | None = Field(max_length=280)
@@ -425,6 +438,7 @@ class ProfileRequest(BaseModel):
 
 
 class SubmissionCreate(BaseModel):
+    review_assignment: ReviewAssignmentRef | None = None
     practice_retry: bool = False
     duel_id: str | None = Field(default=None, pattern="^duel_[a-f0-9]{16}$")
     problem_id: str

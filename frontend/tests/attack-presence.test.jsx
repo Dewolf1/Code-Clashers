@@ -107,6 +107,7 @@ it("transfers presence between duplicate challenges and deduplicates tactical up
   const { rerender } = render(<ProblemClientView problemId="gate" />);
   await screen.findByText("Switch target");
   expect(screen.getByText(/Base 2 · Gate/).getAttribute("href")).toBe("/problems/gate?warId=w&target=b-2");
+  await waitFor(() => expect(api.attackPresence).toHaveBeenCalled());
   const first = api.attackPresence.mock.calls[0][1];
   slot = 2;
   rerender(<ProblemClientView problemId="gate" />);

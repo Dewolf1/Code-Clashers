@@ -559,7 +559,7 @@ export default function WarRoomClientView({ warId }) {
       {ended && side && war.defense_review && <DefenseReview review={war.defense_review} roster={roster} war={war} />}
       {ended && <WarResults war={war} playerSide={side} playerUid={user?.uid} />}
       {ended && side && user?.uid && !demo && <ClanReview key={JSON.stringify([warId,side,user.uid])}
-        war={war} uid={user.uid} clan={war[`clan_${side}_id`]} />}
+        war={war} uid={user.uid} leader={user.clan_role === "leader"} clan={war[`clan_${side}_id`]} />}
       {!ended && <section className="battle-scoreboard" aria-label="War score">
         {["a", "b"].map((team) => (
           <div className="battle-score" data-side={team} key={team}>

@@ -64,3 +64,16 @@ it("keeps the replay return link when the practice challenge is gone", async () 
   expect(screen.queryByLabelText("Language")).toBeNull();
   screen.getByText(/Return to replayed attack/);
 });
+
+it("opens the assignee's private goal and attaches the assignment to the judged practice retry", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(api,"getReviewAssignment").mockResolvedValue({event:"hit",goal:"Finish in Go",problem_id:"gate",language:"go"});
+  vi.spyOn(api,"getProblem").mockResolvedValue({problem_id:"gate",title:"Gate",description:"Open the gate.",difficulty:"easy",examples:[],tags:[]});
+  const judge = vi.spyOn(api,"submitCode").mockResolvedValue({language:"go",test_results:[],total_time_ms:10,status:"accepted",stars_earned:3,destruction_pct:100});
+  render(await RematchPage({params:{warId:"w"},searchParams:{event:"hit",clan:"c",assignment:"assigned"}}));
+  await screen.findByText(/Finish in Go/);
+  expect(screen.getByText(/Return to clan review/).getAttribute("href")).toBe("/wars/w#clan-review");
+  await user.click(await screen.findByRole("button",{name:/Submit solution/i}));
+  await screen.findByText("Latest rematch · accepted");
+  expect(judge.mock.calls[0][0]).toMatchObject({practice_retry:true,review_assignment:{war:"w",clan:"c",id:"assigned"}});
+});
