@@ -11,178 +11,10 @@ import { readDraft, saveDraft, isTemporaryDraft, unfinishedDraft } from "@/lib/e
 import { LANG_LABELS } from "@/lib/practice";
 import { sounds } from "@/lib/sounds";
 
-const PROBLEM_STARTERS = {
-  prob_two_sum: {
-    python: `# Two Sum Arena — Find indices of two numbers that add up to target
-import sys
+import starterCode from "@/lib/starter-code.json";
+import SimilarityEvidence from "./SimilarityEvidence";
 
-def solve():
-    # Read all lines from standard input
-    lines = sys.stdin.read().strip().split('\\n')
-    if len(lines) < 2:
-        return
-    
-    # Line 1: comma-separated numbers (e.g. "2,7,11,15")
-    nums = [int(x.strip()) for x in lines[0].split(',') if x.strip()]
-    # Line 2: target integer (e.g. "9")
-    target = int(lines[1].strip())
-    
-    # TODO: Write your algorithm here to find two indices i, j such that nums[i] + nums[j] == target
-    # Output format: print comma-separated indices, e.g. print(f"{i},{j}")
-    pass
-
-if __name__ == "__main__":
-    solve()
-`,
-    javascript: `// Two Sum Arena — JavaScript (Node.js)
-const fs = require('fs');
-
-function solve() {
-    const input = fs.readFileSync(0, 'utf-8').trim().split('\\n');
-    if (input.length < 2) return;
-    
-    const nums = input[0].split(',').map(x => parseInt(x.trim(), 10));
-    const target = parseInt(input[1].trim(), 10);
-    
-    // TODO: Write your algorithm here to find two indices i, j such that nums[i] + nums[j] === target
-    // Output format: console.log(\`\${i},\${j}\`);
-}
-
-solve();
-`,
-    cpp: `// Two Sum Arena — C++ (GCC 17)
-#include <iostream>
-#include <vector>
-#include <string>
-#include <sstream>
-using namespace std;
-
-int main() {
-    ios_base::sync_with_stdio(false);
-    cin.tie(NULL);
-    
-    string line1, line2;
-    if (!getline(cin, line1) || !getline(cin, line2)) return 0;
-    
-    stringstream ss(line1);
-    string token;
-    vector<int> nums;
-    while (getline(ss, token, ',')) {
-        nums.push_back(stoi(token));
-    }
-    int target = stoi(line2);
-    
-    // TODO: Write your algorithm here to find two indices i, j such that nums[i] + nums[j] == target
-    // Output format: cout << i << "," << j << "\\n";
-    
-    return 0;
-}
-`,
-  },
-  prob_valid_palindrome: {
-    python: `# Palindrome Fortress — Verify alphanumeric palindrome
-import sys
-
-def solve():
-    raw = sys.stdin.read().strip()
-    
-    # TODO: Return "true" if the phrase is a palindrome after converting to lowercase
-    # and removing non-alphanumeric characters; otherwise print "false"
-    pass
-
-if __name__ == "__main__":
-    solve()
-`,
-    javascript: `const fs = require('fs');
-const s = fs.readFileSync(0, 'utf-8').trim();
-
-// TODO: Return "true" if palindrome after filtering non-alphanumeric, else "false"
-`,
-    cpp: `#include <iostream>
-#include <string>
-using namespace std;
-
-int main() {
-    string s;
-    getline(cin, s);
-    
-    // TODO: Return "true" if palindrome after filtering non-alphanumeric, else "false"
-    
-    return 0;
-}
-`,
-  },
-};
-
-const GENERIC_STARTERS = {
-  python: `# Write your solution here
-import sys
-
-def solve():
-    lines = sys.stdin.read().strip().split('\\n')
-    if not lines or not lines[0]:
-        return
-    # TODO: implement your logic
-    print("solution")
-
-if __name__ == "__main__":
-    solve()
-`,
-  javascript: `// JavaScript (Node.js) Solution
-const fs = require('fs');
-const lines = fs.readFileSync(0, 'utf-8').trim().split('\\n');
-
-function solve() {
-    // TODO: implement logic
-    console.log("solution");
-}
-
-solve();
-`,
-  cpp: `// C++ Solution
-#include <iostream>
-#include <vector>
-#include <string>
-using namespace std;
-
-int main() {
-    ios_base::sync_with_stdio(false);
-    cin.tie(NULL);
-    
-    // TODO: implement logic
-    return 0;
-}
-`,
-  go: `package main
-
-import (
-    "bufio"
-    "fmt"
-    "os"
-)
-
-func main() {
-    in := bufio.NewScanner(os.Stdin)
-    out := bufio.NewWriter(os.Stdout)
-    defer out.Flush()
-    for in.Scan() {
-        // Replace this echo with your solution.
-        fmt.Fprintln(out, in.Text())
-    }
-}
-`,
-  java: `// Java Solution
-import java.util.*;
-import java.io.*;
-
-public class Solution {
-    public static void main(String[] args) throws IOException {
-        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
-        System.out.println("solution");
-    }
-}
-`,
-};
+const { problems: PROBLEM_STARTERS, generic: GENERIC_STARTERS } = starterCode;
 
 function getStarterCode(problemId, lang) {
   if (problemId && PROBLEM_STARTERS[problemId] && PROBLEM_STARTERS[problemId][lang]) {
@@ -503,27 +335,10 @@ export default function CodeEditor({
     };
   }, [problemId, defaultSampleInput, problem?.time_limit_ms]);
 
-  // Keystroke dynamics tracking for AI anti-cheat telemetry
-  const typingStartRef = useRef(0);
   const pasteCountRef = useRef(0);
-  const pasteCharsRef = useRef(0);
-
   useEffect(() => {
-    typingStartRef.current = Date.now();
     pasteCountRef.current = 0;
-    pasteCharsRef.current = 0;
-  }, [problemId]);
-
-  // Global paste event listener for telemetry
-  useEffect(() => {
-    const handlePaste = (e) => {
-      const text = e.clipboardData?.getData("text") || "";
-      pasteCountRef.current += 1;
-      pasteCharsRef.current += text.length;
-    };
-    window.addEventListener("paste", handlePaste);
-    return () => window.removeEventListener("paste", handlePaste);
-  }, []);
+  }, [problemId, language]);
 
   // Keyboard shortcut: Cmd/Ctrl + Enter to submit
   useEffect(() => {
@@ -624,9 +439,6 @@ export default function CodeEditor({
     sounds.playAttack();
     const telemetry = {
       paste_count: pasteCountRef.current,
-      paste_chars: pasteCharsRef.current,
-      total_typing_ms: Math.max(1000, Date.now() - typingStartRef.current),
-      total_chars: code.length,
     };
     if (!warId) setActiveTab("results");
     revealOutput();
@@ -840,7 +652,7 @@ export default function CodeEditor({
         className="surface-panel overflow-hidden rounded-lg border border-[var(--color-rule-2)] relative flex flex-col"
         style={{ height: "420px" }}
       >
-        <div className="flex-1">
+        <div className="flex-1" onPasteCapture={() => { pasteCountRef.current += 1; }}>
           <Editor
             height="100%"
             language={language === "cpp" ? "cpp" : language}
@@ -1244,72 +1056,7 @@ export default function CodeEditor({
                   <StarRating stars={submissionResult.stars_earned || 0} size={22} />
                 </div>
 
-                {/* ── AI RAG Plagiarism & Code Integrity Audit Card ── */}
-                {integrity && (
-                  <div className="p-4 rounded-lg bg-[var(--color-paper-3)] border border-[var(--color-rule-2)] space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base" aria-hidden="true">🛡️</span>
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--color-ink)]">
-                          AI RAG Plagiarism & Integrity Audit
-                        </span>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
-                          integrity.plagiarism_risk === "clean"
-                            ? "bg-[var(--color-ok-soft)] text-[var(--color-ok)] border-[var(--color-ok)]"
-                            : integrity.plagiarism_risk === "suspicious"
-                            ? "bg-[var(--color-warn-soft)] text-[var(--color-warn)] border-[var(--color-warn)]"
-                            : "bg-[var(--color-bad-soft)] text-[var(--color-bad)] border-[var(--color-bad)]"
-                        }`}
-                      >
-                        {integrity.plagiarism_risk === "clean"
-                          ? "✓ Authentic Human Code"
-                          : integrity.plagiarism_risk === "suspicious"
-                          ? "⚠ Suspicious Similarity"
-                          : "✗ Flagged: LLM Plagiarism"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] font-mono">
-                      <div className="bg-[var(--color-paper)] p-2 rounded border border-[var(--color-rule)]">
-                        <span className="text-[var(--color-muted)] block text-[10px]">Integrity Score</span>
-                        <span className="font-bold text-[var(--color-accent)] text-sm tabular-nums">
-                          {integrity.integrity_score}/100
-                        </span>
-                      </div>
-                      <div className="bg-[var(--color-paper)] p-2 rounded border border-[var(--color-rule)]">
-                        <span className="text-[var(--color-muted)] block text-[10px]">RAG Vector Similarity</span>
-                        <span className="font-bold text-[var(--color-ink)] tabular-nums">
-                          {integrity.highest_similarity_pct}%
-                        </span>
-                      </div>
-                      <div className="bg-[var(--color-paper)] p-2 rounded border border-[var(--color-rule)]">
-                        <span className="text-[var(--color-muted)] block text-[10px]">Matched Corpus</span>
-                        <span className="font-bold text-[var(--color-ink)] truncate block" title={integrity.matched_source}>
-                          {integrity.matched_source}
-                        </span>
-                      </div>
-                      <div className="bg-[var(--color-paper)] p-2 rounded border border-[var(--color-rule)]">
-                        <span className="text-[var(--color-muted)] block text-[10px]">Keystroke Dynamics</span>
-                        <span className="font-bold text-[var(--color-ink)] truncate block" title={integrity.keystroke_status}>
-                          {integrity.keystroke_status}
-                        </span>
-                      </div>
-                    </div>
-
-                    {integrity.detected_fingerprints?.length > 0 && (
-                      <div className="text-[10px] font-mono text-[var(--color-bad)] pt-1 flex items-center gap-1.5 flex-wrap">
-                        <span className="font-bold">Detected LLM Signatures:</span>
-                        {integrity.detected_fingerprints.map((fp, i) => (
-                          <span key={i} className="px-1.5 py-0.5 rounded bg-[var(--color-bad-soft)] border border-[var(--color-bad)]">
-                            {fp}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                <SimilarityEvidence report={integrity} />
 
                 {/* Case selector pills in Results */}
                 {testResults.length > 0 && (

@@ -527,7 +527,7 @@ for i, n in enumerate(nums):
         marker = "private-evidence-" + self.suffix
         record = {"submission_id": sid, "user_uid": owner, "war_id": self.war["war_id"], "language": "python",
                   "problem_id": "prob_two_sum", "status": "accepted", "source_code": marker,
-                  "integrity": {"matched_source": marker}, "review_decision": marker}
+                  "integrity": {"version": 2, "matched_source": marker}, "review_decision": marker}
         get_db().collection("submissions").document(sid).set(record)
         detail = "/api/submissions/" + sid
         personal = self.client.get(detail, headers={"Authorization": "Bearer " + owner})

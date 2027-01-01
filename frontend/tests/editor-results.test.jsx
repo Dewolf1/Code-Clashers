@@ -125,3 +125,19 @@ it("isolates same-problem slots, keeps blocked drafts and drops late sample outp
   expect(editor().value).toBe("print(123)");
   expect(screen.getByLabelText("Language").value).toBe("javascript");
 });
+
+it("restores a draft without recording a paste and only counts pastes inside the editor", async () => {
+  const key = "test:paste-activity";
+  localStorage.setItem(key+":python","print(42)");
+  const submit = vi.fn();
+  render(<CodeEditor problem={problem} draftKey={key} onSubmit={submit}/>);
+  const code = screen.getByLabelText("Solution code");
+  expect(code.value).toBe("print(42)");
+  document.body.dispatchEvent(new Event("paste",{bubbles:true}));
+  await userEvent.click(screen.getByRole("button",{name:/Submit solution/i}));
+  expect(submit.mock.calls[0][0].telemetry.paste_count).toBe(0);
+  code.dispatchEvent(new Event("paste",{bubbles:true}));
+  await userEvent.click(screen.getByRole("button",{name:/Submit solution/i}));
+  expect(submit.mock.calls[1][0].telemetry.paste_count).toBe(1);
+  localStorage.removeItem(key+":python");
+});

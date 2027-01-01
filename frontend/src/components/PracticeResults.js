@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, Lock, XCircle } from "lucide-react";
+import SimilarityEvidence from "./SimilarityEvidence";
 import { verdictLabel } from "@/lib/practice";
 
 export default function PracticeResults({ result, running }) {
@@ -39,5 +40,6 @@ export default function PracticeResults({ result, running }) {
         </dl> : <p className="battle-muted"><Lock size={15} aria-hidden="true" /> {selected.is_hidden === true ? "The judge keeps input and output private for this case." : "Case details were unavailable for this saved submission."}</p>}
       </div>}
     </div>}
+    <SimilarityEvidence report={result.integrity} />
   </section>;
 }
