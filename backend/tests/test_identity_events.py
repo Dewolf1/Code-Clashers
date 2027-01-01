@@ -47,4 +47,7 @@ class IdentityEvents(unittest.IsolatedAsyncioTestCase):
             await wars.publish_war_event("war", {"type": "plan_changed", "reservation": "private"})
             await wars.publish_war_event("war", {"type": "attack_presence", "draft": "private"})
             self.assertEqual(queue.get_nowait(), 'data: {"type": "attack_presence"}\n\n')
+            await wars.publish_war_event("war", {"type": "attack_result", "stars": 2, "slot": 1,
+                                                 "timestamp": {"source_code": "private"}, "integrity": "private"})
+            self.assertEqual(queue.get_nowait(), 'data: {"type": "attack_result", "slot": 1, "stars": 2}\n\n')
             self.assertTrue(queue.empty())
