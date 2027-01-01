@@ -521,6 +521,42 @@ for i, n in enumerate(nums):
         profile.update({"clan_id":"elsewhere"})
         self.assertEqual(submit("mate").status_code, 403)
 
+    def test_submission_evidence_stays_with_owner_across_public_war_views(self):
+        owner = self.warriors["mate"]
+        sid = "sub_" + self.suffix
+        marker = "private-evidence-" + self.suffix
+        record = {"submission_id": sid, "user_uid": owner, "war_id": self.war["war_id"], "language": "python",
+                  "problem_id": "prob_two_sum", "status": "accepted", "source_code": marker,
+                  "integrity": {"matched_source": marker}, "review_decision": marker}
+        get_db().collection("submissions").document(sid).set(record)
+        detail = "/api/submissions/" + sid
+        personal = self.client.get(detail, headers={"Authorization": "Bearer " + owner})
+        personal.raise_for_status()
+        self.assertEqual(personal.json()["integrity"]["matched_source"], marker)
+        self.assertIn("no-store", personal.headers["Cache-Control"])
+        for actor in ("alpha", "beta", "outsider"):
+            self.assertEqual(self.client.get(detail, headers={"Authorization":"Bearer " + self.warriors[actor]}).status_code, 404)
+        for path in (detail, "/api/submissions/practice"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+        hit = {**record, "attacker_uid":owner, "attacker_clan_id": self.war["clan_a_id"], "target_position":1,
+               "submitted_at": datetime.now(timezone.utc), "stars_earned":2, "destruction_pct":100}
+        spell = {"spell_id":"public", "spell_type":"rage", "cast_by_clan": self.war["clan_a_id"],
+                 "revealed_data":{"nested":{"source_code":marker}}}
+        self.war_ref.update({"status":"ended","elo_settled":True,"attacks":[hit],"spells":[spell],"clan_a_stars":2,
+                             "defense_review":{"private":marker},"handoffs":[{"note":marker}],
+                             "arsenal":{"integrity":marker},"opening_briefing":{"note":marker}})
+        for path in (self.url, self.url + "/broadcast"):
+            for actor in (None, "alpha", "outsider"):
+                response = self.client.get(path, headers={"Authorization":"Bearer " + self.warriors[actor]} if actor else {})
+                response.raise_for_status()
+                self.assertNotIn(marker, response.text)
+                self.assertEqual(response.json()["clan_a_stars"], 2)
+                self.assertEqual(response.json()["attacks"][0]["submission_id"], sid)
+        for path in ("/api/wars/history", self.url + "/replay-rematch?event=" + sid):
+            response = self.client.get(path)
+            response.raise_for_status()
+            self.assertNotIn(marker, response.text)
+
     def test_private_replay_pins(self):
         path = "/review/" + self.war["clan_a_id"]
         def write(actor, note, event="spell-0"):

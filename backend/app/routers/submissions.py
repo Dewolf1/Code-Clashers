@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.config import settings
 from app.models.schemas import (
@@ -34,7 +34,7 @@ from app.services.judge0 import judge0_client
 from app.services.spells import resolve_effects
 from app.services.profiler import profile_solution
 from app.services.war_engine import war_engine
-from app.utils.auth import get_current_user
+from app.utils.auth import get_current_user, get_explicit_user
 from app.utils.firebase_admin import get_db, run_atomic
 from app.utils.rate_limiter import run_limiter, submit_limiter
 
@@ -783,10 +783,12 @@ def _practice_result(record):
 
 @router.get("/practice", response_model=PracticeProgress)
 async def get_practice_progress(
+    response: Response,
     problem_id: str | None = None,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_explicit_user),
 ):
     """Summarize recorded practice submissions for the authenticated player."""
+    response.headers["Cache-Control"] = "private, no-store"
     db = get_db()
     query = db.collection("submissions").where("user_uid", "==", current_user["uid"])
     progress = {}
@@ -813,8 +815,9 @@ async def get_practice_progress(
 
 
 @router.get("/{submission_id}", response_model=SubmissionResponse)
-async def get_submission(submission_id: str, current_user: dict = Depends(get_current_user)):
+async def get_submission(submission_id: str, response: Response, current_user: dict = Depends(get_explicit_user)):
     """Retrieve details of a specific submission."""
+    response.headers["Cache-Control"] = "private, no-store"
     db = get_db()
     doc = db.collection("submissions").document(submission_id).get()
     if not doc.exists:

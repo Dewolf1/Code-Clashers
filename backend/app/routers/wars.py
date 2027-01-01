@@ -11,7 +11,7 @@ import math
 import random
 import time
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
@@ -49,7 +49,7 @@ from app.services.spells import (BALANCE, CURRENT_VERSION, SPECIALIZATIONS, arse
                                  describe, resolve_effects, supports_specializations)
 from app.services.matchup import matchup_banner
 from app.services.war_engine import war_engine
-from app.utils.auth import get_current_user, security
+from app.utils.auth import get_current_user, get_explicit_user, security
 from app.utils.firebase_admin import get_db, run_atomic
 
 router = APIRouter()
@@ -70,9 +70,9 @@ PUBLIC_EVENTS = {
 async def publish_war_event(war_id: str, event: dict):
     """Forward only public war events, never clan chat or private recon."""
     kind = event.get("type")
-    if kind not in PUBLIC_EVENTS or event.get("spell_type") == "recon":
+    if not isinstance(kind, str) or kind not in PUBLIC_EVENTS or event.get("spell_type") == "recon":
         return
-    event = {key: event[key] for key in ("type", *PUBLIC_EVENTS[kind]) if key in event}
+    event = {key: event[key] for key in ("type", *PUBLIC_EVENTS[kind]) if isinstance(event.get(key), (str, int, float))}
     queues = _war_event_queues.get(war_id, [])
     payload = f"data: {json.dumps(event)}\n\n"
     for q in list(queues):
@@ -601,8 +601,10 @@ def _settle_war_elo(db, war, read, save):
 @router.get("/{war_id}", response_model=WarResponse)
 async def get_war(
     war_id: str,
+    response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     user = await get_current_user(credentials) if credentials else None
     return _read_war(war_id, user["uid"] if user else None)
 
@@ -633,8 +635,11 @@ def replay_rematch(war_id: str, event: str):
         if (submission.get("war_id") == war_id and submission.get("problem_id") == problem_id
                 and submission.get("user_uid") == hit.get("attacker_uid")):
             language = submission.get("language")
-    return {"problem_id": problem_id, "language": language, "stars": hit.get("stars_earned"),
-            "destruction": hit.get("destruction_pct"), "runtime": hit.get("time_taken_ms")}
+    def metric(field):
+        value = hit.get(field)
+        return value if type(value) in (int, float) and math.isfinite(value) else None
+    return {"problem_id": problem_id, "language": language if isinstance(language, str) else None,
+            "stars": metric("stars_earned"), "destruction": metric("destruction_pct"), "runtime": metric("time_taken_ms")}
 
 
 def _war_membership(war, uid, db, read=lambda ref: ref.get()):
@@ -698,17 +703,17 @@ def _clan_review(war_id, clan_id, uid, change=None):
 
 
 @router.get("/{war_id}/review/{clan_id}")
-def get_clan_review(war_id: str, clan_id: str, user: dict = Depends(get_current_user)):
+def get_clan_review(war_id: str, clan_id: str, user: dict = Depends(get_explicit_user)):
     return _clan_review(war_id, clan_id, user["uid"])
 
 
 @router.put("/{war_id}/review/{clan_id}")
-def update_clan_review(war_id: str, clan_id: str, payload: ReviewPin, user: dict = Depends(get_current_user)):
+def update_clan_review(war_id: str, clan_id: str, payload: ReviewPin, user: dict = Depends(get_explicit_user)):
     return _clan_review(war_id, clan_id, user["uid"], payload)
 
 
 @router.post("/{war_id}/review/{clan_id}/assign")
-def assign_review_rematch(war_id: str, clan_id: str, payload: ReviewAssignmentCreate, user: dict = Depends(get_current_user)):
+def assign_review_rematch(war_id: str, clan_id: str, payload: ReviewAssignmentCreate, user: dict = Depends(get_explicit_user)):
     db = get_db()
 
     def assign(read, save):
@@ -754,7 +759,7 @@ def assigned_rematch(db, read, war, clan, assignment_id, uid):
 
 
 @router.get("/{war_id}/review/{clan_id}/assignment/{assignment_id}")
-def open_review_assignment(war_id: str, clan_id: str, assignment_id: str, user: dict = Depends(get_current_user)):
+def open_review_assignment(war_id: str, clan_id: str, assignment_id: str, user: dict = Depends(get_explicit_user)):
     db = get_db()
     _, _, pin, task = run_atomic(db, lambda read, save: assigned_rematch(db, read, war_id, clan_id, assignment_id, user["uid"]))
     original = replay_rematch(war_id, pin["event"])
@@ -819,7 +824,10 @@ def _read_war(war_id: str, uid: str | None = None):
                 row["rating"] = _archived_rating(db, "users", row["uid"], war_id)
     _expire_reservations(updated_data)
     updated_data["active_attacks"] = _live_attacks(updated_data)
-    view = WarResponse(**{**updated_data, "server_now": datetime.now(timezone.utc), "trap_capacity": TRAP_CAPACITY,
+    # Private views are derived for this request, never restored from archived snapshots.
+    derived = {"defense_review", "opening_briefing", "arsenal", "handoffs", "planning_members", "planning_revision"}
+    fields = {key: value for key, value in updated_data.items() if key not in derived}
+    view = WarResponse(**{**fields, "server_now": datetime.now(timezone.utc), "trap_capacity": TRAP_CAPACITY,
                           "attacks_per_member": settings.MAX_ATTACKS_PER_MEMBER})
     clan_id, _, members = _war_membership(updated_data, uid, db)
     if view.status == WarStatus.BATTLE and war_id != "demo_war":
@@ -859,6 +867,12 @@ def _read_war(war_id: str, uid: str | None = None):
         view.opening_briefing = {"uid": uid, "plan_name": plan.get("name"), "plan_notes": plan.get("notes")}
     view.spells = [spell for spell in view.spells if spell.spell_type != "recon" or
                    (uid and view.status != WarStatus.ENDED and spell.cast_by_clan == clan_id)]
+    for spell in view.spells:
+        if spell.spell_type != "recon":
+            spell.revealed_data = None
+        elif spell.revealed_data:
+            spell.revealed_data = {field: spell.revealed_data[field] for field in ("trap_name", "input", "expected_output")
+                                   if isinstance(spell.revealed_data.get(field), str)}
     if view.status == WarStatus.BATTLE and clan_id and war_id != "demo_war":
         for base in updated_data["problems"]:
             if base["assigned_to_clan"] == clan_id:
@@ -1510,7 +1524,10 @@ async def public_broadcast(war_id: str):
         "problems": {"__all__": {"assigned_to_clan", "slot_position", "title", "difficulty"}},
         "spell_version": True,
         "spells": {"__all__": {"spell_id", "spell_type", "cast_by_clan", "target_slot", "created_at", "effect_summary"}},
-        "attacks": True, "active_attacks": True, "contributions": True, "clan_ratings": True,
+        "attacks": {"__all__": {"attacker_uid", "attacker_name", "attacker_clan_id", "problem_id", "target_position",
+                                "stars_earned", "destruction_pct", "time_taken_ms", "war_stars_added",
+                                "submission_id", "submitted_at"}},
+        "active_attacks": True, "contributions": True, "clan_ratings": True,
     })
 
 

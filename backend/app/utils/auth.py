@@ -57,3 +57,13 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
+
+
+async def get_explicit_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)) -> dict:
+    """Private records require an explicit identity, including in local development."""
+    if credentials is None:
+        raise HTTPException(401, "Missing Authorization header", headers={"WWW-Authenticate": "Bearer"})
+    user = await get_current_user(credentials)
+    if not user.get("uid"):
+        raise HTTPException(401, "Invalid authentication token")
+    return user
