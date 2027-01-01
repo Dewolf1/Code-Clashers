@@ -92,7 +92,7 @@ export default function PracticeWorkspace({ problemId, sprint, practiceRetry, re
     setIsSubmitting(true);
     setSubmitError("");
     try {
-      const response = await api.submitCode({ problem_id: problemId, language, source_code: code, telemetry, practice_retry: Boolean(practiceRetry) });
+      const response = await api.submitCode({ problem_id: problemId, language, source_code: code, telemetry, practice_retry: Boolean(practiceRetry), ...(rematch?.assignment && {review_assignment:rematch.assignment}) });
       const accepted = response.status === "accepted";
       setCurrentRun({ uid, result: response, solved: accepted || solved });
       if (accepted) sounds.playSuccess();

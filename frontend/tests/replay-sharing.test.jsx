@@ -253,3 +253,25 @@ it("explains an undated-only base without borrowing another base's actions", asy
   screen.getByText(/1 recorded action has no timestamp/);
   expect(screen.getByRole("link",{name:"Open full timeline"}).search).toBe("");
 });
+
+it("lets the leader set a goal on a pinned attack and see the judged result beside the note", async () => {
+  const user = userEvent.setup();
+  const { default: ClanReview } = await import("@/components/ClanReview");
+  const game = {...war,attacks:war.attacks.map(hit => ({...hit,problem_id:"gate"}))};
+  const pin = {uid:"ash",author:"Ash",event:"attack/one",note:"Avoid the second loop"};
+  const task = {id:"id",uid:"mate",name:"Mate",goal:"Use one pass",result:null};
+  const load = vi.spyOn(api,"clanReview").mockResolvedValue([pin]);
+  vi.spyOn(api,"getClan").mockResolvedValue({member_uids:["mate"]});
+  const assign = vi.spyOn(api,"assignReview").mockResolvedValue([{...pin,assignment:task}]);
+  render(<ClanReview war={game} uid="lead" clan="a" leader/>);
+  await user.click(await screen.findByText("Assign practice rematch"));
+  await user.selectOptions(screen.getByLabelText("Clanmate"),"mate");
+  await user.type(screen.getByLabelText("Practice goal"),"Use one pass");
+  await user.click(screen.getByRole("button",{name:"Assign rematch"}));
+  expect(assign).toHaveBeenCalledWith(warId,"a",{author:"ash",event:"attack/one",assignee:"mate",goal:"Use one pass"});
+  load.mockResolvedValue([{...pin,assignment:{...task,result:{status:"accepted",stars_earned:3,destruction_pct:100,total_time_ms:16,language:"go"}}}]);
+  await user.click(screen.getByRole("button",{name:"Refresh clan review"}));
+  const row = (await screen.findByText(/Completed · accepted · 3★/)).closest("li");
+  within(row).getByText(/Avoid the second loop/);
+  expect(within(row).queryByText("Open assigned rematch")).toBeNull();
+});

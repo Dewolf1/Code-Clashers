@@ -90,6 +90,10 @@ export const api = {
     request(`/wars/${encodeURIComponent(warId)}/attack-presence`, {
       method: "PUT", body: JSON.stringify(payload), keepalive: payload.action === "leave",
     }),
+  assignReview: (war:string, clan:string, payload:Record<string,string>) =>
+    request(`/wars/${encodeURIComponent(war)}/review/${encodeURIComponent(clan)}/assign`, {method:"POST",body:JSON.stringify(payload)}),
+  getReviewAssignment: (war:string, clan:string, id:string) =>
+    request(`/wars/${encodeURIComponent(war)}/review/${encodeURIComponent(clan)}/assignment/${encodeURIComponent(id)}`, {cache:"no-store"}),
   clanReview: (war: string, clan: string, change?: {event:string; note:string|null}) =>
     request(`/wars/${encodeURIComponent(war)}/review/${encodeURIComponent(clan)}`,
       change ? {method:"PUT", body:JSON.stringify(change)} : {cache:"no-store"}),
