@@ -30,7 +30,6 @@ from app.services.profiler import (
 from app.services.anti_cheat import (
     PythonASTNormalizer,
     normalize_code,
-    detect_llm_fingerprints,
     AntiCheatService,
 )
 
@@ -184,24 +183,41 @@ class TestAntiCheatService(unittest.TestCase):
         self.assertNotIn("custom_solve", normalized)
         self.assertNotIn("total_sum", normalized)
 
-    def test_llm_fingerprint_detection(self):
-        """Flags telltale ChatGPT/Copilot comments."""
-        code = "# Time Complexity: O(n)\n# Space Complexity: O(1)\ndef solve(): pass"
-        flags = detect_llm_fingerprints(code)
-        self.assertGreaterEqual(len(flags), 1)
+    def test_similarity_is_independent_of_paste(self):
+        from app.services.anti_cheat import CANONICAL_LLM_CORPUS
+        ref = CANONICAL_LLM_CORPUS["prob_two_sum"][0]
+        code = ref["code"]
+        report = self.service.evaluate_submission("prob_two_sum", code, "python")
+        pasted = self.service.evaluate_submission("prob_two_sum", code, "python", {"paste_count": 5})
+        self.assertEqual(pasted, {**report, "paste_count": 5})
+        self.assertEqual(report["matched_source"], ref["source"])
+        self.assertGreater(len(report["spans"]), 0)
+        from app.models.schemas import IntegrityReport
+        self.assertEqual(IntegrityReport(**report).model_dump(), report)
+        self.assertNotIn("plagiarism_risk", report)
+        self.assertNotIn("integrity_score", report)
+        for span in report["spans"]:
+            for excerpt in span.values():
+                self.assertIn(excerpt["text"], "\n".join(code.splitlines()[excerpt["start_line"]-1:excerpt["end_line"]]))
 
-    def test_keystroke_bulk_paste_detection(self):
-        """High paste ratio in a very short duration flags suspicious instant paste."""
-        code = "def solve():\n    return 42\n" * 10
-        telemetry = {
-            "paste_count": 1,
-            "paste_chars": len(code) - 2,
-            "total_typing_ms": 3000,
-        }
-        report = self.service.evaluate_submission("prob_two_sum", code, "python", telemetry)
-        self.assertEqual(report["integrity_score"], 70)
-        self.assertEqual(report["plagiarism_risk"], "suspicious")
-        self.assertIn("Instant Bulk Paste", report["keystroke_status"])
+    def test_starters_unsupported_and_independent_solution(self):
+        import json
+        from pathlib import Path
+        from app.services.anti_cheat import _STARTERS
+        editor = Path(__file__).resolve().parents[2] / "frontend/src/lib/starter-code.json"
+        self.assertEqual(_STARTERS, json.loads(editor.read_text()))
+        for pid, variants in _STARTERS["problems"].items():
+            for lang, code in variants.items():
+                self.assertFalse(self.service.evaluate_submission(pid, code, lang)["spans"])
+        from app.services.anti_cheat import CANONICAL_LLM_CORPUS
+        starter = _STARTERS["problems"]["prob_two_sum"]["python"]
+        solution = CANONICAL_LLM_CORPUS["prob_two_sum"][0]["code"]
+        mixed = self.service.evaluate_submission("prob_two_sum", starter + solution, "python")
+        self.assertTrue(mixed["spans"])
+        self.assertTrue(all(span["submission"]["start_line"] > len(starter.splitlines()) for span in mixed["spans"]))
+        independent = "def solve(nums, target):\n    for i in range(len(nums)):\n        for j in range(i+1,len(nums)):\n            if nums[i]+nums[j]==target: return i,j"
+        self.assertIsNone(self.service.evaluate_submission("prob_two_sum", independent, "python")["matched_source"])
+        self.assertEqual(self.service.evaluate_submission("prob_two_sum","package main","go")["reference_count"], 0)
 
 
 if __name__ == "__main__":
@@ -223,6 +239,5 @@ class StructuralMatchTests(unittest.TestCase):
             self.assertNotEqual(normalize_code("a=a+b", lang), normalize_code("x=y+y", lang))
 
     def test_comments(self):
-        from app.services.anti_cheat import detect_llm_fingerprints, normalize_code
-        self.assertEqual(len(detect_llm_fingerprints("// Time Complexity: O(n)\n/* Space Complexity: O(1) */")), 2)
+        from app.services.anti_cheat import normalize_code
         self.assertIn("https://", normalize_code('url="https://example.org"; // note', "js"))

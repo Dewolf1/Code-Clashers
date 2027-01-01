@@ -1,12 +1,14 @@
-"""AI RAG-Based Code Plagiarism & LLM Cheat Detection Service."""
+"""Compare submissions with curated references for the same challenge and language."""
 
 from __future__ import annotations
 
 import ast
-import math
+import json
+import keyword
+from bisect import bisect_right
+from difflib import SequenceMatcher
+from pathlib import Path
 import re
-from collections import Counter
-from typing import Any
 
 # ═══════════════════════════════════════════════════════════════════════
 # 1. Corpus of Known LLM-Generated Solutions (RAG Knowledge Base)
@@ -252,138 +254,100 @@ def normalize_code(code: str, language: str = "python") -> str:
     return " ".join(tokens)
 
 
-def vectorize_code(normalized_code: str) -> Counter[str]:
-    """Generate structural 3-gram and 4-gram frequency vector."""
-    tokens = re.findall(r"[A-Za-z_]\w+|[0-9]+|[^\s\w]", normalized_code)
-    ngrams: list[str] = []
-    # 2-grams and 3-grams capture structural control-flow relationships
-    for n in (2, 3):
-        for i in range(max(0, len(tokens) - n + 1)):
-            ngrams.append("_".join(tokens[i : i + n]))
-    return Counter(ngrams)
+# The editor and standalone backend ship the same templates (checked in tests).
+_STARTERS = json.loads(Path(__file__).with_name("starter-code.json").read_text())
+_PY_TOKEN = re.compile(r"""\#[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[A-Za-z_]\w*|\d+|[^\s]""")
+_KEYWORDS = _RESERVED | set(keyword.kwlist)
 
 
-def compute_cosine_similarity(vec_a: Counter[str], vec_b: Counter[str]) -> float:
-    """Calculate exact cosine similarity between two sparse frequency vectors."""
-    dot = sum(vec_a[k] * vec_b[k] for k in vec_a if k in vec_b)
-    norm_a = math.sqrt(sum(v * v for v in vec_a.values()))
-    norm_b = math.sqrt(sum(v * v for v in vec_b.values()))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 0.0
-    return float(dot / (norm_a * norm_b))
+def _tokens(code, language):
+    pattern = _PY_TOKEN if language == "python" else _TOKEN
+    comments = ("#",) if language == "python" else ("//", "/*")
+    return [m for m in pattern.finditer(code) if not m.group().startswith(comments)]
 
 
-# ═══════════════════════════════════════════════════════════════════════
-# 3. LLM Hallmarks & Fingerprint Detector
-# ═══════════════════════════════════════════════════════════════════════
-LLM_SIGNATURE_PATTERNS = [
-    (r"(?:#|//|/\*+|^\s*\*)\s*Time\s*Complexity\s*:\s*O\(", "LLM Docstring: 'Time Complexity: O(...)'"),
-    (r"(?:#|//|/\*+|^\s*\*)\s*Space\s*Complexity\s*:\s*O\(", "LLM Docstring: 'Space Complexity: O(...)'"),
-    (r"##(?:#|//|/\*+|^\s*\*)\s*Approach|##(?:#|//|/\*+|^\s*\*)\s*Explanation", "Markdown Section Headers in Code"),
-    (r"```python|```cpp|```javascript", "Markdown Codeblock Delimiters"),
-    (r"Here\s+is\s+the\s+complete\s+solution", "ChatGPT Chat Filler Text"),
-    (r"(?:#|//|/\*+|^\s*\*)\s*Initialize\s+hash\s+map|(?:#|//|/\*+|^\s*\*)\s*Iterate\s+through\s+the\s+array", "Copilot Pedantic Step-by-Step Comments"),
-]
+def _comparison_tokens(code, language, starter_lines, gap):
+    matches = _tokens(code, language)
+    values = [m.group() for m in matches]
+    identifiers = {}
+    tokens, locations = [], []
+    i = 0
+    while i < len(values):
+        # Match whole starter lines by tokens, including wrapped or reindented lines.
+        size = 0
+        for line in starter_lines.get(values[i], []):
+            end = i + len(line)
+            if values[i:end] != line:
+                continue
+            # A lone brace or return can also be part of an independently written expression.
+            if len(line) < 4:
+                starts_line = i == 0 or "\n" in code[matches[i-1].end():matches[i].start()]
+                ends_line = end == len(values) or "\n" in code[matches[end-1].end():matches[end].start()]
+                if not (starts_line and ends_line):
+                    continue
+            size = len(line)
+            break
+        if size:
+            if not tokens or tokens[-1] is not gap:
+                tokens.append(gap)
+                locations.append(None)
+            i += size
+            continue
+        value = values[i]
+        if value.isidentifier() and value not in _KEYWORDS:
+            value = identifiers.setdefault(value, ("identifier", len(identifiers)))
+        tokens.append(value)
+        locations.append(matches[i].span())
+        i += 1
+    return tokens, locations
 
 
-def detect_llm_fingerprints(code: str) -> list[str]:
-    """Flag signature comments and artifacts left by automated LLM copy-paste."""
-    found: list[str] = []
-    for pattern, desc in LLM_SIGNATURE_PATTERNS:
-        if re.search(pattern, code, re.IGNORECASE | re.MULTILINE):
-            found.append(desc)
-    return found
+def _excerpt(code, offsets, lines, start, size):
+    begin, end = offsets[start][0], offsets[start + size - 1][1]
+    start_line = bisect_right(lines, begin)
+    end_line = bisect_right(lines, end - 1)
+    return {"start_line": start_line, "start_column": begin - lines[start_line - 1] + 1,
+            "end_line": end_line, "end_column": end - lines[end_line - 1],
+            "text": code[begin:end][:1200], "truncated": end - begin > 1200}
 
 
-# ═══════════════════════════════════════════════════════════════════════
-# 4. Master Anti-Cheat & RAG Similarity Pipeline
-# ═══════════════════════════════════════════════════════════════════════
 class AntiCheatService:
-    """Comprehensive AI RAG Plagiarism & Cheat Detection Engine."""
-
-    def evaluate_submission(
-        self,
-        problem_id: str,
-        source_code: str,
-        language: str,
-        telemetry: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """
-        Evaluate code for semantic plagiarism against vector corpus
-        and analyze keystroke dynamic signals.
-        """
-        norm_code = normalize_code(source_code, language)
-        user_vector = vectorize_code(norm_code)
-
-        # 1. RAG Vector Search against Canonical LLM Corpus
-        corpus = CANONICAL_LLM_CORPUS.get(problem_id, [])
-        highest_sim = 0.0
-        matched_source = "Authentic Original"
-
-        for entry in corpus:
-            entry_norm = normalize_code(entry["code"], entry["language"])
-            entry_vec = vectorize_code(entry_norm)
-            sim = compute_cosine_similarity(user_vector, entry_vec)
-            if sim > highest_sim:
-                highest_sim = sim
-                matched_source = entry["source"]
-
-        # 2. LLM Fingerprint Detection
-        fingerprints = detect_llm_fingerprints(source_code)
-
-        # 3. Keystroke Telemetry Analysis
-        telemetry = telemetry or {}
-        paste_count = telemetry.get("paste_count", 0)
-        paste_chars = telemetry.get("paste_chars", 0)
-        total_time_ms = telemetry.get("total_typing_ms", 0)
-        code_len = max(1, len(source_code.strip()))
-
-        paste_ratio = min(1.0, paste_chars / code_len)
-        suspicious_paste = False
-        keystroke_status = "Natural Typing Cadence"
-
-        if paste_ratio > 0.80 and total_time_ms < 20000:
-            suspicious_paste = True
-            keystroke_status = "Instant Bulk Paste (>80% pasted in <20s)"
-        elif paste_count > 4:
-            keystroke_status = f"Multiple External Pastes ({paste_count} events)"
-
-        # 4. Unified Code Integrity Score Calculation (0 - 100)
-        base_score = 100
-
-        # Penalty for high vector similarity to known LLM solution
-        if highest_sim > 0.70:
-            sim_penalty = int((highest_sim - 0.70) * 140)
-            base_score -= min(45, sim_penalty)
-
-        # Penalty for suspicious bulk paste
-        if suspicious_paste:
-            base_score -= 30
-
-        # Penalty for explicit LLM signature comments
-        if fingerprints:
-            base_score -= min(30, len(fingerprints) * 15)
-
-        integrity_score = max(5, min(100, base_score))
-
-        # Risk level determination
-        if integrity_score >= 80:
-            risk = "clean"
-        elif integrity_score >= 55:
-            risk = "suspicious"
-        else:
-            risk = "flagged"
-
-        return {
-            "integrity_score": integrity_score,
-            "plagiarism_risk": risk,
-            "highest_similarity_pct": round(highest_sim * 100, 1),
-            "matched_source": matched_source if highest_sim >= 0.50 else "Original Synthesis",
-            "keystroke_status": keystroke_status,
-            "detected_fingerprints": fingerprints,
-            "paste_ratio": round(paste_ratio * 100, 1),
-        }
+    def evaluate_submission(self, problem_id, source_code, language, telemetry=None):
+        entries = [e for e in CANONICAL_LLM_CORPUS.get(problem_id, []) if e["language"] == language]
+        report = {"version": 2, "reference_count": len(entries), "highest_similarity_pct": 0,
+                  "matched_source": None, "spans": [], "paste_count": (telemetry or {}).get("paste_count")}
+        if not entries:
+            return report
+        starter = _STARTERS["problems"].get(problem_id, {}).get(language, _STARTERS["generic"].get(language, ""))
+        starter_lines = {}
+        for line in starter.splitlines():
+            values = [m.group() for m in _tokens(line, language)]
+            if values:
+                starter_lines.setdefault(values[0], []).append(values)
+        for variants in starter_lines.values():
+            variants.sort(key=len, reverse=True)
+        gap = object()
+        source, offsets = _comparison_tokens(source_code, language, starter_lines, gap)
+        source_size = len(source) - source.count(gap)
+        if not source_size:
+            return report
+        source_lines = [0, *(m.end() for m in re.finditer("\n", source_code))]
+        for entry in entries:
+            ref = entry["code"]
+            ref_gap = object()
+            tokens, positions = _comparison_tokens(ref, language, starter_lines, ref_gap)
+            blocks = SequenceMatcher(None, source, tokens, autojunk=False).get_matching_blocks()
+            spans = [b for b in blocks if b.size >= 8]
+            total = source_size + len(tokens) - tokens.count(ref_gap)
+            coverage = round(200 * sum(b.size for b in spans) / total, 1)
+            if not spans or coverage < 60 or coverage <= report["highest_similarity_pct"]:
+                continue
+            ref_lines = [0, *(m.end() for m in re.finditer("\n", ref))]
+            report.update(highest_similarity_pct=coverage, matched_source=entry["source"],
+                          spans=[{"submission": _excerpt(source_code, offsets, source_lines, b.a, b.size),
+                                  "reference": _excerpt(ref, positions, ref_lines, b.b, b.size)}
+                                 for b in sorted(spans, key=lambda b: -b.size)[:3]])
+        return report
 
 
 anti_cheat_service = AntiCheatService()
-

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.config import settings
 
@@ -407,14 +407,34 @@ class KeystrokeTelemetry(BaseModel):
     total_chars: int = 0
 
 
+class EvidenceExcerpt(BaseModel):
+    start_line: int
+    start_column: int
+    end_line: int
+    end_column: int
+    text: str
+    truncated: bool = False
+
+
+class SimilaritySpan(BaseModel):
+    submission: EvidenceExcerpt
+    reference: EvidenceExcerpt
+
+
 class IntegrityReport(BaseModel):
-    integrity_score: int = 100
-    plagiarism_risk: str = "clean"  # "clean", "suspicious", "flagged"
-    highest_similarity_pct: float = 0.0
-    matched_source: str = "Authentic Original"
-    keystroke_status: str = "Natural Typing Cadence"
-    detected_fingerprints: list[str] = []
-    paste_ratio: float = 0.0
+    version: int = 1
+    reference_count: int = 0
+    highest_similarity_pct: float = 0
+    matched_source: str | None = None
+    spans: list[SimilaritySpan] = Field(default_factory=list)
+    paste_count: int | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_versioned_report(cls, data):
+        if isinstance(data, dict) and data.get("version") != 2:
+            return {"version": 1}
+        return data
 
 
 class CustomRunRequest(BaseModel):
